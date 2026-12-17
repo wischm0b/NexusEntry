@@ -109,14 +109,14 @@ def encoder_command(output_url: str, channel: int = 1, gain_percent: int = 100,
     own ALSA input busy-polls on this Pi, so arecord keeps doing the capture.
     Filters run in float, so the gain no longer hard-clips before the limiter.
     Most of the raw signal at the door is hum and rumble below 150 Hz, so the
-    high-pass is two 2-pole stages (24 dB/octave); a low-pass and a light
-    FFT denoiser take out hiss before the large gain.
+    high-pass is two 2-pole stages (24 dB/octave); a low-pass takes out hiss.
+    (An FFT denoiser added about a second to ffmpeg's start and a timeout.)
     """
     filters = [f"pan=mono|c0=c{max(1, min(2, int(channel))) - 1}"]
     if high_pass_enabled:
         cutoff = max(20, min(500, int(cutoff_hz)))
         filters += [f"highpass=f={cutoff}", f"highpass=f={cutoff}"]
-    filters += ["lowpass=f=7000", "afftdn=nr=12:nf=-50:tn=1"]
+    filters.append("lowpass=f=7000")
     gain = max(0, min(4000, int(gain_percent)))
     if gain != 100:
         filters.append(f"volume={gain / 100:g}")
