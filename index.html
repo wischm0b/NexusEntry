@@ -1,148 +1,95 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="de">
 <head>
-  <!-- created with https://bootstrapformbuilder.com/ -->
-  <title>FingerprintDoorbell</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1" charset="utf-8">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/css/bootstrap.min.css" integrity="sha384-BVYiiSIFeK1dGmJRAkycuHAHRg32OmUcww7on3RYdg4Va+PmSTsz/K68vbdEjh4u" crossorigin="anonymous">
-  <style>
-	.alert-custom{
-		background-color:#cecece;
-		color:rgb(0, 0, 0);
-	}
-	.form-horizontal{
-		margin-left: 15px;
-		margin-right: 15px;
-	}
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NexusEntry · Fingerabdrücke</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css?v=%VERSIONINFO%">
+  <script src="/app.js?v=%VERSIONINFO%" defer></script>
 </head>
-<body>
-	<script>
-		if (!!window.EventSource) {
-			var source = new EventSource('/events');
+<body data-theme="dark">
+  <header>
+    <div class="topbar">
+      <a class="brand" href="/index.html" aria-label="Zur Startseite">
+        <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7m14 0a7 7 0 0 0-4.1-6.38M12 6.5A3.5 3.5 0 0 0 8.5 10c0 4.5-1 7.5-3 10M15.5 10A3.5 3.5 0 0 0 12 6.5M12 10v2.5c0 3.6-1 6.4-2 8M15.5 10v2.8c0 2.8-.5 5.2-1.4 7.2M19 12.5c0 3.2-.4 5.8-1.1 7.5"/></svg>
+        </span>
+        <span>
+          <strong>NexusEntry</strong>
+          <small>Smart Entry Station</small>
+        </span>
+      </a>
+      <div class="nav-actions">
+        <nav class="tabs" aria-label="Hauptnavigation">
+          <a class="tab active" href="/index.html">Fingerabdrücke</a>
+          <a class="tab" href="/video.html">Kamera</a>
+          <a class="tab" href="/visitors.html">Besucher</a>
+          <a class="tab" href="/settings.html">Konfiguration</a>
+        </nav>
+        <div class="theme-slot">
+          <button id="theme-toggle" type="button" aria-label="Theme wechseln"></button>
+        </div>
+      </div>
+    </div>
+  </header>
 
-			source.addEventListener('open', function(e) {
-				console.log("Events Connected");
-			}, false);
+  <main>
+    <div id="status" class="status">
+      <strong data-status-message>%STATUS_MESSAGE%</strong>
+      <small data-status-time>Live-Status</small>
+    </div>
 
-			source.addEventListener('error', function(e) {
-				if (e.target.readyState != EventSource.OPEN) {
-				console.log("Events Disconnected");
-				}
-			}, false);
+    <div class="grid">
+      <section>
+        <h3>Datenbank</h3>
+        <h2>Gespeicherte Fingerabdrücke</h2>
+        <form action="/editFingerprints" method="post">
+          <div class="field">
+            <label for="selectedFingerprint">Fingerabdruck</label>
+            <select id="selectedFingerprint" name="selectedFingerprint" size="10" required>
+              %FINGERLIST%
+            </select>
+            <input id="renameNewName" name="renameNewName" type="hidden">
+          </div>
+          <div class="actions">
+            <button id="btnRename" name="btnRename" value="1" type="submit">Umbenennen</button>
+            <button id="btnDelete" name="btnDelete" value="1" class="danger" type="submit">Löschen</button>
+          </div>
+        </form>
+      </section>
 
-			// event is fired when a new message from server was received
-			source.addEventListener('message', function(e) {
-				console.log("message", e.data);
-				document.getElementById('logMessages').innerHTML = event.data;
-			}, false);
+      <section>
+        <h3>Enrollment</h3>
+        <h2>Fingerabdruck hinzufügen</h2>
+        <form action="/enroll" method="post">
+          <div class="field">
+            <label for="newFingerprintName">Name</label>
+            <input id="newFingerprintName" name="newFingerprintName" type="text"
+                   maxlength="80" placeholder="z. B. Alex" required>
+            <p class="help">NexusEntry wählt automatisch den ersten freien Speicherplatz im Sensor.</p>
+          </div>
+          <button class="primary" type="submit">Enrollment starten</button>
+        </form>
+        <p class="help">
+          Nach dem Start den Finger ruhig auflegen, vollständig entfernen und
+          denselben Finger ein zweites Mal auflegen. Fortschritt und Fehler
+          erscheinen oben live.
+        </p>
+      </section>
 
-			// event is fired when server side fingerlist was changed (e.g. enrollment of new finger)
-			source.addEventListener('fingerlist', function(e) {
-				console.log("fingerlist", e.data);
-				document.getElementById('selectedFingerprint').innerHTML = event.data;
-			}, false);
+      <section class="full">
+        <h3>Zuverlässigkeit</h3>
+        <h2>Was beim Speichern geprüft wird</h2>
+        <p class="help">
+          Sensorzugriffe laufen exklusiv, jede Aufnahme hat ein Zeitlimit und
+          der gespeicherte Slot wird anschließend direkt aus dem R503
+          zurückgelesen. Die Namensliste wird erst danach atomar aktualisiert.
+        </p>
+      </section>
+    </div>
+  </main>
 
-		}
-
-		function askForNewName(e)
-		{
-			var list = document.getElementById("selectedFingerprint");
-			var strOldName = list.options[list.selectedIndex].text;
-			strOldName = strOldName.substr(strOldName.indexOf('-') + 2);
-			newname = prompt('New Name?',strOldName);
-			if (newname === null)
-        		document.getElementById('renameNewName').value = strOldName;
-    		else
-				document.getElementById('renameNewName').value = newname;
-		}
-    </script>
-	
-	<nav class="navbar navbar-inverse">
-		<div class="container-fluid">
-		  <div class="navbar-header">
-			<a class="navbar-brand" href="/">%HOSTNAME%</a>
-		  </div>
-		  <ul class="nav navbar-nav">
-			<li class="active"><a href="#">Fingerprints</a></li>
-			<li><a href="/settings.html">Settings</a></li>
-			<li><a href="/video.html">Video</a></li>
-		  </ul>
-		</div>
-	</nav>
-	
-	<p></p>
-	<div class="alert alert-custom" id="logMessages" role="alert">%LOGMESSAGES%</div>
-	
-	<form class="form-horizontal" action="/editFingerprints">
-	<fieldset>
-
-	<!-- Form Name -->
-	<legend>Manage fingerprints</legend>
-
-	<!-- Select Multiple -->
-	<div class="form-group">
-	  <label class="col-md-4 control-label" for="selectedFingerprint">Fingerprints in DB</label>
-	  <div class="col-md-4">
-		<select id="selectedFingerprint" name="selectedFingerprint" class="form-control" size="10">
-		  <!--option value="1">1 - Option one</option-->
-		  %FINGERLIST%
-		</select>
-		<input type="hidden" id="renameNewName" name="renameNewName" type="text" class="form-control input-md">
-	  </div>
-	</div>
-
-	<!-- Button (Double) -->
-	<div class="form-group">
-	  <label class="col-md-4 control-label" for="btnRename"></label>
-	  <div class="col-md-8">
-		<button id="btnRename" name="btnRename" class="btn btn-info" onclick="askForNewName(event)">Rename</button>
-		<button id="btnDelete" name="btnDelete" class="btn btn-danger">Delete</button>
-	  </div>
-	</div>
-
-	</fieldset>
-	</form>
-	
-	<form class="form-horizontal" action="/enroll">
-	<fieldset>
-
-	<!-- Form Name -->
-	<legend>Add/Replace fingerprint</legend>
-
-	<!-- Text input-->
-	<div class="form-group">
-	  <label class="col-md-4 control-label" for="newFingerprintId">Memory slot (1-200)</label>  
-	  <div class="col-md-4">
-	  <input id="newFingerprintId" name="newFingerprintId" type="text" placeholder="1-200" class="form-control input-md" required="">
-	  </div>
-	</div>
-
-	<!-- Text input-->
-	<div class="form-group">
-	  <label class="col-md-4 control-label" for="newFingerprintName">Name</label>  
-	  <div class="col-md-4">
-	  <input id="newFingerprintName" name="newFingerprintName" type="text" placeholder="(optional)" class="form-control input-md">
-	  </div>
-	</div>
-
-	<!-- Button -->
-	<div class="form-group">
-	  <div class="col-md-4">
-		<button id="startEnrollment" name="startEnrollment" class="btn btn-success">Start enrollment</button>
-	  </div>
-	</div>
-
-	</fieldset>
-	</form>
-
-	<p></p>
-	<nav class="navbar navbar-default ">
-		<div class="container-fluid">
-		  <p class="navbar-text">FingerprintDoorbell, Version %VERSIONINFO%</p>
-		</div>
-	</nav>
-
+  <footer>NexusEntry · Version %VERSIONINFO%</footer>
 </body>
 </html>

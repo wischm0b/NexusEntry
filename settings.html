@@ -1,151 +1,535 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="de">
 <head>
-  <!-- created with https://bootstrapformbuilder.com/ -->
-  <title>FingerprintDoorbell</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1" charset="utf-8">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/css/bootstrap.min.css" integrity="sha384-BVYiiSIFeK1dGmJRAkycuHAHRg32OmUcww7on3RYdg4Va+PmSTsz/K68vbdEjh4u" crossorigin="anonymous">
-  <style>
-	.alert-custom{
-		background-color:#cecece;
-		color:rgb(0, 0, 0);
-	}
-	.form-horizontal{
-		margin-left: 15px;
-		margin-right: 15px;
-	}
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NexusEntry · Konfiguration</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css?v=%VERSIONINFO%">
+  <script src="/app.js?v=%VERSIONINFO%" defer></script>
 </head>
-<body>
-	<script>
-		if (!!window.EventSource) {
-			var source = new EventSource('/events');
+<body data-theme="dark" data-page="settings">
+  <header>
+    <div class="topbar">
+      <a class="brand" href="/index.html" aria-label="Zur Startseite">
+        <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7m14 0a7 7 0 0 0-4.1-6.38M12 6.5A3.5 3.5 0 0 0 8.5 10c0 4.5-1 7.5-3 10M15.5 10A3.5 3.5 0 0 0 12 6.5M12 10v2.5c0 3.6-1 6.4-2 8M15.5 10v2.8c0 2.8-.5 5.2-1.4 7.2M19 12.5c0 3.2-.4 5.8-1.1 7.5"/></svg>
+        </span>
+        <span>
+          <strong>NexusEntry</strong>
+          <small>Smart Entry Station</small>
+        </span>
+      </a>
+      <div class="nav-actions">
+        <nav class="tabs" aria-label="Hauptnavigation">
+          <a class="tab" href="/index.html">Fingerabdrücke</a>
+          <a class="tab" href="/video.html">Kamera</a>
+          <a class="tab" href="/visitors.html">Besucher</a>
+          <a class="tab active" href="/settings.html">Konfiguration</a>
+        </nav>
+        <div class="theme-slot">
+          <button id="theme-toggle" type="button" aria-label="Darstellung wechseln"></button>
+        </div>
+      </div>
+    </div>
+  </header>
 
-			source.addEventListener('open', function(e) {
-				console.log("Events Connected");
-			}, false);
+  <main class="settings-page">
+    <div id="status" class="status">
+      <span class="status-indicator" aria-hidden="true"></span>
+      <div>
+        <strong data-status-message>%STATUS_MESSAGE%</strong>
+        <small data-status-time>Live-Status</small>
+      </div>
+    </div>
 
-			source.addEventListener('error', function(e) {
-				if (e.target.readyState != EventSource.OPEN) {
-				console.log("Events Disconnected");
-				}
-			}, false);
+    <section class="config-hero">
+      <div>
+        <span class="eyebrow">Systemkonfiguration</span>
+        <h1>Türstation einrichten</h1>
+        <p>Rufziele, Medien, Besucherkennung, Fingerprint-Ring und Systemanbindung an einem Ort.</p>
+      </div>
+      <div class="hero-actions">
+        <button class="expert-mode-toggle" type="button" data-expert-mode-toggle aria-pressed="false">
+          <span class="expert-mode-symbol" aria-hidden="true">EX</span>
+          <span><strong>Expertenmodus</strong><small data-expert-mode-state>Aus · Standardansicht</small></span>
+          <span class="switch" aria-hidden="true"></span>
+        </button>
+        <div class="hero-meta">
+          <span class="health-dot"></span>
+          <div><strong>NexusEntry %VERSIONINFO%</strong><small>Lokale Konfiguration</small></div>
+        </div>
+      </div>
+    </section>
 
-			// event is fired when a new message from server was received
-			source.addEventListener('message', function(e) {
-				console.log("message", e.data);
-				document.getElementById('logMessages').innerHTML = event.data;
-			}, false);
+    <form action="/settings" method="post" class="config-layout">
+      <aside class="config-sidebar" aria-label="Konfigurationsbereiche">
+        <span class="sidebar-title">Bereiche</span>
+        <a href="#calls"><span>01</span>Verbindungen</a>
+        <a href="#media"><span>02</span>Kamera & Audio</a>
+        <a href="#fingerprint-led"><span>03</span>Fingerprint-Ring</a>
+        <a href="#face-recognition"><span>04</span>Besuchererkennung</a>
+        <a href="#hardware-tests" data-expert-only hidden><span>EX</span>Hardwaretests</a>
+        <a href="#system"><span>05</span>System</a>
+        <p>Änderungen am LED-Ring werden sofort sichtbar. Medien- und MQTT-Änderungen benötigen einen Dienstneustart.</p>
+      </aside>
 
-		}
-    </script>
+      <div class="config-content">
+        <section id="calls" class="config-section">
+          <div class="section-heading">
+            <div class="section-icon call-icon" aria-hidden="true">01</div>
+            <div>
+              <span class="eyebrow">Kommunikation</span>
+              <h2>Verbindungen</h2>
+              <p>Rufziele, lokale Medienadressen und die Verbindung zu ioBroker.</p>
+            </div>
+            <span class="section-badge">Direktverbindung</span>
+          </div>
+          <div class="subsection">
+            <h3>Ruf & Jarvis</h3>
+            <div class="form-grid">
+              <div class="field span-2">
+                <label for="jarvis_users">Jarvis-Nutzer</label>
+                <input id="jarvis_users" name="jarvis_users" value="%JARVIS_USERS%" placeholder="alice, lisa">
+                <p class="help">Mehrere Empfänger durch Komma trennen.</p>
+                <div>
+                  <button type="button" class="ghost" data-test-call>Testanruf starten</button>
+                  <p class="help">Der Raspberry Pi ruft den ersten gespeicherten Jarvis-Empfänger an.</p>
+                  <p data-test-call-result role="status" hidden></p>
+                </div>
+              </div>
+              <div class="field">
+                <label for="public_base_url">NexusEntry-Basisadresse</label>
+                <input id="public_base_url" name="public_base_url" value="%PUBLIC_BASE_URL%" placeholder="https://192.0.2.10">
+              </div>
+              <div class="field">
+                <label for="media_base_url">WebRTC-Adresse</label>
+                <input id="media_base_url" name="media_base_url" value="%MEDIA_BASE_URL%" placeholder="https://192.0.2.10:8443">
+              </div>
+              <div class="field">
+                <label for="media_stream_name">Streamname</label>
+                <input id="media_stream_name" name="media_stream_name" value="%MEDIA_STREAM_NAME%" placeholder="doorbell">
+              </div>
+              <div class="field">
+                <label for="call_timeout">Maximale Rufdauer</label>
+                <div class="input-unit"><input id="call_timeout" name="call_timeout" type="number" min="10" max="180" value="%CALL_TIMEOUT%"><span>Sek.</span></div>
+              </div>
+              <div class="field">
+                <label for="ring_cooldown">Klingel-Cooldown</label>
+                <div class="input-unit"><input id="ring_cooldown" name="ring_cooldown" type="number" min="0" max="300" value="%RING_COOLDOWN%"><span>Sek.</span></div>
+                <small>Abstand zwischen Klingelsignalen. 0 deaktiviert die Sperre. Ein laufender Anruf bleibt bestehen.</small>
+              </div>
+              <div class="advanced-config span-2" data-expert-only hidden>
+                <div class="expert-config-heading"><strong>Platinenkonfiguration</strong><span>Expertenmodus</span></div>
+                <div class="advanced-grid">
+                  <div class="field">
+                    <label for="bell_pin">Klingeltaster GPIO (BCM)</label>
+                    <input id="bell_pin" name="bell_pin" type="number" min="0" max="27" value="%BELL_PIN%">
+                    <p class="help">Platinenstandard: GPIO 23.</p>
+                  </div>
+                  <label class="switch-row compact" for="bell_active_low">
+                    <span><strong>Taster aktiv LOW</strong><small>Platinenstandard ist aktiv HIGH.</small></span>
+                    <input id="bell_active_low" name="bell_active_low" type="checkbox" %BELL_ACTIVE_LOW%>
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </div>
+              <label class="switch-row span-2" for="unknown_fingerprint_calls">
+                <span><strong>Bei unbekanntem Finger anrufen</strong><small>Standardmäßig aus. Ein Fehlscan startet sonst einen Jarvis-Anruf.</small></span>
+                <input id="unknown_fingerprint_calls" name="unknown_fingerprint_calls" type="checkbox" %UNKNOWN_FINGERPRINT_CALLS%>
+                <span class="switch" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+          <div class="subsection">
+            <h3>Relais & T&uuml;r&ouml;ffnung</h3>
+            <div class="form-grid">
+              <div class="field span-2">
+                <label for="relay_action">Aufgabe des Relais</label>
+                <select id="relay_action" name="relay_action" data-selected="%RELAY_ACTION%">
+                  <option value="disabled">Aus &ndash; T&uuml;r&ouml;ffnung &uuml;ber ioBroker</option>
+                  <option value="bell">Hausklingel bei Klingeldruck</option>
+                  <option value="door">Lokaler T&uuml;r&ouml;ffner</option>
+                  <option value="mqtt">Relais nur &uuml;ber MQTT schalten</option>
+                </select>
+                <p class="help">Ein erkannter Finger oder &bdquo;T&uuml;r &ouml;ffnen&ldquo; meldet immer eine &Ouml;ffnungsanforderung an ioBroker. Das Relais schaltet dabei nur mit der Auswahl &bdquo;Lokaler T&uuml;r&ouml;ffner&ldquo;.</p>
+              </div>
+              <div class="field">
+                <label for="relay_pulse_seconds">Relaisimpuls</label>
+                <div class="input-unit"><input id="relay_pulse_seconds" name="relay_pulse_seconds" type="number" min="0.1" max="10" step="0.1" value="%RELAY_PULSE_SECONDS%"><span>Sek.</span></div>
+              </div>
+              <div class="field span-2">
+                <p class="help">&Ouml;ffnungsanforderung: <code>%MQTT_ROOTTOPIC%/door/openRequested</code> wird kurz <code>true</code> und danach wieder <code>false</code>. Quelle und eindeutige Request-ID: <code>%MQTT_ROOTTOPIC%/door/openEvent</code>. Bei MQTT-Relaissteuerung: <code>%MQTT_ROOTTOPIC%/relay/command</code> mit <code>pulse</code>.</p>
+              </div>
+            </div>
+          </div>
+          <div class="subsection">
+            <h3>MQTT & ioBroker</h3>
+            <div class="form-grid">
+              <div class="field span-2"><label for="mqtt_server">Broker</label><input id="mqtt_server" name="mqtt_server" value="%MQTT_SERVER%" placeholder="192.0.2.20:1893"></div>
+              <div class="field"><label for="mqtt_username">Benutzername</label><input id="mqtt_username" name="mqtt_username" value="%MQTT_USERNAME%" autocomplete="username"></div>
+              <div class="field"><label for="mqtt_password">Passwort</label><input id="mqtt_password" name="mqtt_password" type="password" value="%MQTT_PASSWORD%" autocomplete="current-password"></div>
+              <div class="field span-2"><label for="mqtt_rootTopic">Root-Topic</label><input id="mqtt_rootTopic" name="mqtt_rootTopic" value="%MQTT_ROOTTOPIC%" required><p class="help">Alle Einstellungen sind unter <code>%MQTT_ROOTTOPIC%/settings/state/*</code> lesbar und über <code>settings/set</code> änderbar.</p></div>
+            </div>
+          </div>
+          <div class="info-strip"><strong>Hinweis</strong><span>Video und Gegensprechen laufen direkt zwischen Smartphone und Pi. ioBroker transportiert nur Rufsignalisierung und Aktionen.</span></div>
+        </section>
 
-	<nav class="navbar navbar-inverse">
-		<div class="container-fluid">
-		  <div class="navbar-header">
-			<a class="navbar-brand" href="/">%HOSTNAME%</a>
-		  </div>
-		  <ul class="nav navbar-nav">
-			<li><a href="/">Fingerprints</a></li>
-			<li class="active"><a href="#">Settings</a></li>
-			<li><a href="/video.html">Video</a></li>
-		  </ul>
-		</div>
-	</nav>
+        <section id="media" class="config-section" hidden>
+          <div class="section-heading">
+            <div class="section-icon media-icon" aria-hidden="true">02</div>
+            <div>
+              <span class="eyebrow">Energie & Latenz</span>
+              <h2>Kamera & Audio</h2>
+              <p>Schneller Vorschaustart und eindeutige VoiceHAT-Geräte.</p>
+            </div>
+          </div>
+          <div class="subsection">
+            <h3>Kamera</h3>
+            <div class="form-grid">
+              <label class="switch-row span-2" for="camera_standby_enabled">
+                <span><strong>Kamera dauerhaft auf Standby</strong><small>H&auml;lt den Kamerastream vorgew&auml;rmt. Verbindungen starten schneller, ben&ouml;tigen aber dauerhaft mehr Energie.</small></span>
+                <input id="camera_standby_enabled" name="camera_standby_enabled" type="checkbox" %CAMERA_STANDBY_ENABLED%>
+                <span class="switch" aria-hidden="true"></span>
+              </label>
+              <div class="config-group span-2">
+                <div class="config-group-heading">
+                  <div><strong>Nachtmodus</strong><small>Kamera und IR-Beleuchtung an die Umgebungshelligkeit anpassen.</small></div>
+                </div>
+                <div class="form-grid">
+                  <label class="switch-row span-2" for="camera_auto_night">
+                    <span><strong>Tag-/Nachtmodus automatisch</strong><small>Der zuletzt gemessene Lichtwert wird ohne Verzögerung beim Streamstart verwendet.</small></span>
+                    <input id="camera_auto_night" name="camera_auto_night" type="checkbox" %CAMERA_AUTO_NIGHT%>
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <div class="field span-2" data-visible-when-checked="camera_auto_night" hidden>
+                    <label for="camera_night_lux">Nachtmodus unterhalb</label>
+                    <div class="input-unit"><input id="camera_night_lux" name="camera_night_lux" type="number" min="0" max="10000" step="0.1" value="%CAMERA_NIGHT_LUX%"><span>Lux</span></div>
+                  </div>
+                  <label class="switch-row span-2" for="ir_led_auto">
+                    <span><strong>IR-LEDs automatisch schalten</strong><small>Folgt dem automatischen Tag-/Nachtmodus.</small></span>
+                    <input id="ir_led_auto" name="ir_led_auto" type="checkbox" %IR_LED_AUTO%>
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <label class="switch-row span-2" for="ir_led_manual_enabled" data-visible-when-unchecked="ir_led_auto" hidden>
+                    <span><strong>IR-Enable manuell EIN</strong><small>Schaltet die IR-Beleuchtung dauerhaft ein, solange die Automatik deaktiviert ist.</small></span>
+                    <input id="ir_led_manual_enabled" name="ir_led_manual_enabled" type="checkbox" %IR_LED_MANUAL_ENABLED%>
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <div class="advanced-config span-2" data-expert-only hidden>
+                    <div class="expert-config-heading"><strong>Platinenkonfiguration</strong><span>Expertenmodus</span></div>
+                    <div class="advanced-grid">
+                      <div class="field span-2">
+                        <label for="ir_led_enable_pin">IR-LED-Enable GPIO (BCM)</label>
+                        <input id="ir_led_enable_pin" name="ir_led_enable_pin" type="number" min="0" max="27" value="%IR_LED_ENABLE_PIN%" placeholder="26">
+                        <p class="help">Platinenstandard: physischer Pin 37 = BCM GPIO 26.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="subsection">
+            <h3>VoiceHAT-Audio</h3>
+            <div class="form-grid">
+              <div class="advanced-config span-2" data-expert-only hidden>
+                <div class="expert-config-heading"><strong>Audiokonfiguration</strong><span>Expertenmodus</span></div>
+                <div class="advanced-grid">
+                  <div class="field">
+                    <label for="audio_capture_device">Mikrofoneingang</label>
+                    <input id="audio_capture_device" name="audio_capture_device" value="%AUDIO_CAPTURE_DEVICE%" placeholder="plughw:1,0">
+                    <p class="help">Platinenstandard: <code>plughw:1,0</code>.</p>
+                  </div>
+                  <div class="field">
+                    <label for="audio_capture_channel">Mikrofonkanal</label>
+                    <select id="audio_capture_channel" name="audio_capture_channel" data-selected="%AUDIO_CAPTURE_CHANNEL%"><option value="1">Kanal 1</option><option value="2">Kanal 2</option></select>
+                    <p class="help">Aktuell gemessen: Kanal 1 führt Signal, Kanal 2 ist stumm.</p>
+                  </div>
+                  <div class="field">
+                    <label for="audio_playback_device">Lautsprecherausgang</label>
+                    <input id="audio_playback_device" name="audio_playback_device" value="%AUDIO_PLAYBACK_DEVICE%" placeholder="default">
+                    <p class="help">Platinenstandard: <code>default</code>.</p>
+                  </div>
+                  <div class="field">
+                    <label for="speaker_playback_channel">Lautsprecherkanal</label>
+                    <select id="speaker_playback_channel" name="speaker_playback_channel" data-selected="%SPEAKER_PLAYBACK_CHANNEL%"><option value="1">Kanal 1 (links)</option><option value="2">Kanal 2 (rechts)</option></select>
+                    <p class="help">Gilt für Klingelton, Testton, Mikrofonwiedergabe und Gesprächsaudio.</p>
+                  </div>
+                  <div class="field">
+                    <label for="speaker_enable_pin">Verstärker-Enable (BCM)</label>
+                    <input id="speaker_enable_pin" name="speaker_enable_pin" type="number" min="0" max="27" value="%SPEAKER_ENABLE_PIN%" placeholder="1">
+                    <p class="help">Platinenstandard: GPIO 1.</p>
+                  </div>
+                  <label class="switch-row compact" for="speaker_active_high">
+                    <span><strong>HIGH aktiviert Verstärker</strong><small>Platinenstandard: aktiv HIGH.</small></span>
+                    <input id="speaker_active_high" name="speaker_active_high" type="checkbox" %SPEAKER_ACTIVE_HIGH%>
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="field span-2 volume-field">
+                <label for="microphone_gain">Mikrofonverst&auml;rkung</label>
+                <div class="range-with-value">
+                  <input id="microphone_gain" name="microphone_gain" type="range" min="0" max="4000" step="25" value="%MICROPHONE_GAIN%" data-range-output data-range-suffix=" %">
+                  <output></output>
+                </div>
+                <p class="help">100 % entspricht dem Originalpegel. Gilt identisch f&uuml;r Anruf und Hardwaretest. Bei stark ged&auml;mpftem Einbau kann bis 4000 % verst&auml;rkt werden. Mit aktivem Hochpass schrittweise erh&ouml;hen und bei h&ouml;rbarer Verzerrung wieder reduzieren.</p>
+              </div>
+              <label class="switch-row span-2" for="microphone_high_pass_enabled">
+                <span><strong>Sprachfilter (Hochpass)</strong><small>Reduziert Gleichspannung, K&ouml;rperschall und tieffrequentes Brummen.</small></span>
+                <input id="microphone_high_pass_enabled" name="microphone_high_pass_enabled" type="checkbox" %MICROPHONE_HIGH_PASS_ENABLED%>
+                <span class="switch" aria-hidden="true"></span>
+              </label>
+              <div class="field span-2 volume-field" data-visible-when-checked="microphone_high_pass_enabled" hidden>
+                <label for="microphone_high_pass_cutoff_hz">Hochpass-Grenzfrequenz</label>
+                <div class="range-with-value">
+                  <input id="microphone_high_pass_cutoff_hz" name="microphone_high_pass_cutoff_hz" type="range" min="20" max="500" step="10" value="%MICROPHONE_HIGH_PASS_CUTOFF_HZ%" data-range-output data-range-suffix=" Hz">
+                  <output></output>
+                </div>
+                <p class="help">100 Hz ist der bisherige Standard. Niedrigere Werte erhalten mehr Bass; h&ouml;here Werte reduzieren tiefen K&ouml;rperschall st&auml;rker.</p>
+              </div>
+              <div class="field span-2 volume-field">
+                <label for="speaker_volume">Lautstärke</label>
+                <div class="range-with-value">
+                  <input id="speaker_volume" name="speaker_volume" type="range" min="0" max="100" step="1" value="%SPEAKER_VOLUME%" data-range-output data-range-suffix=" %">
+                  <output></output>
+                </div>
+                <p class="help">Steuert den ALSA-Regler <code>PCM</code>. Die Änderung wird beim Speichern sofort übernommen.</p>
+              </div>
+              <div class="field span-2 volume-field">
+                <label for="ringtone_volume">Klingeltonlautst&auml;rke</label>
+                <div class="range-with-value">
+                  <input id="ringtone_volume" name="ringtone_volume" type="range" min="0" max="100" step="1" value="%RINGTONE_VOLUME%" data-range-output data-range-suffix=" %">
+                  <output></output>
+                </div>
+                <p class="help">Regelt nur den lokalen Klingelton. Nach der Wiedergabe wird die allgemeine Lautst&auml;rke wiederhergestellt.</p>
+              </div>
+              <label class="switch-row span-2" for="ringtone_repeat">
+                <span><strong>Freiton w&auml;hrend des Rufaufbaus</strong><small>Nach dem einmaligen Klingeln: eigener Freiton mit Pausen bis zur Annahme. Stoppt auch bei Ablehnen oder Zeitablauf.</small></span>
+                <input id="ringtone_repeat" name="ringtone_repeat" type="checkbox" %RINGTONE_REPEAT_CHECKED%>
+                <span class="switch" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+        </section>
 
-	<div class="alert alert-custom" id="logMessages" role="alert">%LOGMESSAGES%</div>
+        <section id="fingerprint-led" class="config-section" hidden>
+          <div class="section-heading">
+            <div class="section-icon finger-icon" aria-hidden="true">03</div>
+            <div>
+              <span class="eyebrow">Feedback am Gerät</span>
+              <h2>Fingerprint-Leuchtring</h2>
+              <p>Farbe und Animation für jeden Betriebszustand festlegen.</p>
+            </div>
+            <span class="section-badge">Live nach Speichern</span>
+          </div>
+          <div class="led-profile-grid">
+            <article class="led-profile" data-led-profile>
+              <div class="led-profile-head"><span class="led-preview" data-led-preview></span><div><strong>Bereit</strong><small>Ruhezustand</small></div></div>
+              <div class="mini-grid">
+                <div class="field"><label for="fingerprint_led_ready_color">Farbe</label><select id="fingerprint_led_ready_color" name="fingerprint_led_ready_color" data-selected="%FINGERPRINT_LED_READY_COLOR%"><option value="blue">Blau</option><option value="purple">Violett</option><option value="red">Rot</option><option value="green">Grün</option><option value="yellow">Gelb</option><option value="cyan">Cyan</option><option value="white">Weiß</option></select></div>
+                <div class="field"><label for="fingerprint_led_ready_pattern">Muster</label><select id="fingerprint_led_ready_pattern" name="fingerprint_led_ready_pattern" data-selected="%FINGERPRINT_LED_READY_PATTERN%"><option value="breathing">Atmen</option><option value="flashing">Blinken</option><option value="on">Dauerlicht</option><option value="off">Aus</option><option value="gradual_on">Sanft an</option><option value="gradual_off">Sanft aus</option></select></div>
+                <div class="field span-2"><label for="fingerprint_led_ready_speed">Animationstempo</label><input id="fingerprint_led_ready_speed" name="fingerprint_led_ready_speed" type="range" min="0" max="255" value="%FINGERPRINT_LED_READY_SPEED%" data-range-output><output></output></div>
+              </div>
+            </article>
 
-	<form class="form-horizontal" action="/settings">
-	<fieldset>
+            <article class="led-profile" data-led-profile>
+              <div class="led-profile-head"><span class="led-preview" data-led-preview></span><div><strong>Scan</strong><small>Finger wird gelesen</small></div></div>
+              <div class="mini-grid">
+                <div class="field"><label for="fingerprint_led_scan_color">Farbe</label><select id="fingerprint_led_scan_color" name="fingerprint_led_scan_color" data-selected="%FINGERPRINT_LED_SCAN_COLOR%"><option value="blue">Blau</option><option value="purple">Violett</option><option value="red">Rot</option><option value="green">Grün</option><option value="yellow">Gelb</option><option value="cyan">Cyan</option><option value="white">Weiß</option></select></div>
+                <div class="field"><label for="fingerprint_led_scan_pattern">Muster</label><select id="fingerprint_led_scan_pattern" name="fingerprint_led_scan_pattern" data-selected="%FINGERPRINT_LED_SCAN_PATTERN%"><option value="flashing">Blinken</option><option value="breathing">Atmen</option><option value="on">Dauerlicht</option><option value="off">Aus</option><option value="gradual_on">Sanft an</option><option value="gradual_off">Sanft aus</option></select></div>
+                <div class="field span-2"><label for="fingerprint_led_scan_speed">Animationstempo</label><input id="fingerprint_led_scan_speed" name="fingerprint_led_scan_speed" type="range" min="0" max="255" value="%FINGERPRINT_LED_SCAN_SPEED%" data-range-output><output></output></div>
+              </div>
+            </article>
 
-	<!-- Form Name -->
-	<legend>Settings</legend>
+            <article class="led-profile" data-led-profile>
+              <div class="led-profile-head"><span class="led-preview" data-led-preview></span><div><strong>Erkannt</strong><small>Zugriff erfolgreich</small></div></div>
+              <div class="mini-grid">
+                <div class="field"><label for="fingerprint_led_success_color">Farbe</label><select id="fingerprint_led_success_color" name="fingerprint_led_success_color" data-selected="%FINGERPRINT_LED_SUCCESS_COLOR%"><option value="purple">Violett</option><option value="blue">Blau</option><option value="red">Rot</option><option value="green">Grün</option><option value="yellow">Gelb</option><option value="cyan">Cyan</option><option value="white">Weiß</option></select></div>
+                <div class="field"><label for="fingerprint_led_success_pattern">Muster</label><select id="fingerprint_led_success_pattern" name="fingerprint_led_success_pattern" data-selected="%FINGERPRINT_LED_SUCCESS_PATTERN%"><option value="on">Dauerlicht</option><option value="breathing">Atmen</option><option value="flashing">Blinken</option><option value="off">Aus</option><option value="gradual_on">Sanft an</option><option value="gradual_off">Sanft aus</option></select></div>
+              </div>
+            </article>
 
-	<!-- Text input-->
-	<div class="form-group">
-		<label class="col-md-4 control-label" for="mqtt_server">MQTT Server (Broker)</label>  
-		<div class="col-md-4">
-		<input id="mqtt_server" name="mqtt_server" type="text" placeholder="Address of your MQTT Broker" class="form-control input-md" value="%MQTT_SERVER%" required>
-		</div>
-	</div>
-
-	<div class="form-group">
-		<label class="col-md-4 control-label" for="mqtt_username">MQTT Username</label>  
-		<div class="col-md-4">
-		<input id="mqtt_username" name="mqtt_username" type="text" placeholder="Username for connecting to your MQTT Broker" class="form-control input-md" value="%MQTT_USERNAME%">		
-		</div>
-	</div>
-
-	<div class="form-group">
-		<label class="col-md-4 control-label" for="mqtt_password">MQTT Password</label>  
-		<div class="col-md-4">
-		<input id="mqtt_password" name="mqtt_password" type="text" placeholder="Password for connecting to your MQTT Broker" class="form-control input-md" value="%MQTT_PASSWORD%">		
-		</div>
-	</div>
-
-	<div class="form-group">
-		<label class="col-md-4 control-label" for="mqtt_rootTopic">MQTT Root Topic</label>  
-		<div class="col-md-4">
-		<input id="mqtt_rootTopic" name="mqtt_rootTopic" type="text" placeholder="Root topic where FingerprintDoorbell publishes its messages" class="form-control input-md" value="%MQTT_ROOTTOPIC%" required>
-		<!--<small class="text-muted">Published Topics (=write)<br>
-			- "%MQTT_ROOTTOPIC%/ring"<br>
-			- "%MQTT_ROOTTOPIC%/matchId"<br>
-			- "%MQTT_ROOTTOPIC%/matchName"<br>
-			- "%MQTT_ROOTTOPIC%/matchConfidence"<br>
-			- "%MQTT_ROOTTOPIC%/lastLogMessage"<br>
-			Subscribed Topics (=read)<br>
-			- "%MQTT_ROOTTOPIC%/ignoreTouchRing"
-		</small>-->
-		</div>
-	</div>
-
-	<!--
-	<div class="form-group">
-		<label class="col-md-4 control-label" for="ntpServer">NTP Server</label>  
-		<div class="col-md-4">
-		<input id="ntpServer" name="ntpServer" type="text" placeholder="URL to NTP server" class="form-control input-md" value="%NTP_SERVER%">
-		<small class="text-muted">Used for timestamps in log panel. If you don't specify any, time will be always null.</small>		
-		</div>
-	</div>
-	-->
-	<!-- Button -->
-	<div class="form-group">
-	  <label class="col-md-4 control-label" for="btnSaveSettings"></label>
-	  <div class="col-md-4">
-		<button id="btnSaveSettings" name="btnSaveSettings" class="btn btn-success">Save and Restart</button>
-	  </div>
-	</div>
-
-	</fieldset>
-	</form>
-
-	<!--<form class="form-horizontal">
-	<fieldset>
-	
-	<!-- Form Name --
-	<legend>Advanced Actions</legend>
-
-	<div class="form-group">
-		<label class="col-md-4 control-label" for="btnFirmwareUpdate"></label>
-		<div class="col-md-4">
-			<button id="btnFirmwareUpdate" name="btnFirmwareUpdate" class="btn btn-info" type="submit" formaction="update">Firmware-Update </button>
-			<button id="btnDoPairing" name="btnDoPairing" class="btn btn-warning" type="submit" formaction="pairing">Pairing a new sensor </button>
-			<button id="btnDeleteAllFingerprints" name="btnDeleteAllFingerprints" class="btn btn-danger" type="submit" formaction="deleteAllFingerprints" onclick="return confirm('This will delete all fingerprints. Are you sure you wanna do that?')">Delete all Fingerprints</button>
-			<button id="btnFactoryReset" name="btnFactoryReset" class="btn btn-danger" type="submit" formaction="factoryReset" onclick="return confirm('This will delete all fingerprints, your settings and your WiFi configuration. Are you sure you wanna do that?')">Factory-Reset</button>
-		</div>
-	  </div>
-
-	</fieldset>
-	</form>-->
+            <article class="led-profile" data-led-profile>
+              <div class="led-profile-head"><span class="led-preview" data-led-preview></span><div><strong>Fehler</strong><small>Nicht erkannt</small></div></div>
+              <div class="mini-grid">
+                <div class="field"><label for="fingerprint_led_error_color">Farbe</label><select id="fingerprint_led_error_color" name="fingerprint_led_error_color" data-selected="%FINGERPRINT_LED_ERROR_COLOR%"><option value="red">Rot</option><option value="green">Grün</option><option value="yellow">Gelb</option><option value="cyan">Cyan</option><option value="white">Weiß</option><option value="purple">Violett</option><option value="blue">Blau</option></select></div>
+                <div class="field"><label for="fingerprint_led_error_pattern">Muster</label><select id="fingerprint_led_error_pattern" name="fingerprint_led_error_pattern" data-selected="%FINGERPRINT_LED_ERROR_PATTERN%"><option value="on">Dauerlicht</option><option value="flashing">Blinken</option><option value="breathing">Atmen</option><option value="off">Aus</option><option value="gradual_on">Sanft an</option><option value="gradual_off">Sanft aus</option></select></div>
+              </div>
+            </article>
+          </div>
+          <p class="help led-note">Der R503 unterstützt Rot, Blau, Violett, Grün, Gelb, Cyan und Weiß. Animationstempo: kleine Werte sind schneller.</p>
+        </section>
 
 
-	<p></p>
-	<nav class="navbar navbar-default ">
-		<div class="container-fluid">
-		  <p class="navbar-text">FingerprintDoorbell, Version %VERSIONINFO%</p>
-		</div>
-	</nav>
+        <section id="face-recognition" class="config-section" hidden>
+          <div class="section-heading">
+            <div class="section-icon visitor-icon" aria-hidden="true">04</div>
+            <div>
+              <span class="eyebrow">Lokal & ereignisgesteuert</span>
+              <h2>Besuchererkennung</h2>
+              <p>Beim echten Klingeltaster ein Bild aufnehmen und lokal mit bestätigten Personen vergleichen.</p>
+            </div>
+            <span class="section-badge">Kein Türöffnerzugriff</span>
+          </div>
+          <div class="form-grid">
+            <label class="switch-row span-2" for="face_recognition_enabled">
+              <span><strong>Lokale Personenerkennung aktivieren</strong><small>Rechnet nur nach einem echten Klingeltastendruck und bleibt im Leerlauf inaktiv.</small></span>
+              <input id="face_recognition_enabled" name="face_recognition_enabled" type="checkbox" %FACE_RECOGNITION_ENABLED%>
+              <span class="switch" aria-hidden="true"></span>
+            </label>
+            <div class="field">
+              <label for="face_recognition_threshold">Minimale Ähnlichkeit</label>
+              <div class="input-unit"><input id="face_recognition_threshold" name="face_recognition_threshold" type="number" min="0.30" max="0.80" step="0.01" value="%FACE_RECOGNITION_THRESHOLD%"><span>0–1</span></div>
+              <p class="help">Höhere Werte vermeiden falsche Zuordnungen. Standard: 0,50.</p>
+            </div>
+            <div class="field">
+              <label for="visitor_unknown_retention">Unbekannte Aufnahmen behalten</label>
+              <div class="input-unit"><input id="visitor_unknown_retention" name="visitor_unknown_retention" type="number" min="1" max="90" value="%VISITOR_UNKNOWN_RETENTION%"><span>Tage</span></div>
+            </div>
+            <div class="field">
+              <label for="visitor_known_retention">Zugeordnete Aufnahmen behalten</label>
+              <div class="input-unit"><input id="visitor_known_retention" name="visitor_known_retention" type="number" min="1" max="365" value="%VISITOR_KNOWN_RETENTION%"><span>Tage</span></div>
+            </div>
+            <div class="field">
+              <label>Personendatenbank</label>
+              <a class="button ghost button-link full-width" href="/visitors.html">Besucher & Personen verwalten</a>
+              <p class="help">Mehrere bestätigte Tag-, Nacht- und IR-Bilder pro Person verbessern die Erkennung.</p>
+            </div>
+          </div>
+          <div class="info-strip"><strong>Sicherheitsgrenze</strong><span>Ein Treffer dient ausschließlich als Hinweis. Gesichtserkennung kann den Türöffner weder direkt noch indirekt auslösen.</span></div>
+        </section>
 
+        <section id="hardware-tests" class="config-section" data-expert-only hidden>
+          <div class="section-heading">
+            <div class="section-icon hardware-icon" aria-hidden="true">EX</div>
+            <div>
+              <span class="eyebrow">Diagnose</span>
+              <h2>Hardware testen</h2>
+              <p>Jede Baugruppe einzeln prüfen, ohne einen Jarvis-Anruf zu starten.</p>
+            </div>
+            <button class="ghost hardware-status-refresh" type="button" data-hardware-status-refresh>Geräte neu prüfen</button>
+          </div>
+
+          <div class="subsection">
+            <div class="advanced-config">
+              <div class="expert-config-heading"><strong>Konfiguration der Zusatzeingänge</strong><span>Expertenmodus</span></div>
+              <div class="advanced-grid">
+                <div class="field">
+                  <label for="aux_input_1_pin">Eingang 1 GPIO (BCM)</label>
+                  <input id="aux_input_1_pin" name="aux_input_1_pin" type="number" min="0" max="27" value="%AUX_INPUT_1_PIN%" placeholder="17">
+                  <p class="help">Platinenstandard: physischer Pin 11 = BCM GPIO 17.</p>
+                </div>
+                <div class="field">
+                  <label for="aux_input_2_pin">Eingang 2 GPIO (BCM)</label>
+                  <input id="aux_input_2_pin" name="aux_input_2_pin" type="number" min="0" max="27" value="%AUX_INPUT_2_PIN%" placeholder="27">
+                  <p class="help">Platinenstandard: physischer Pin 13 = BCM GPIO 27.</p>
+                </div>
+              </div>
+              <p class="help">Beide Eingänge sind aktiv LOW und verwenden je einen internen Pull-up. Der gemeinsame dritte Header-Pin ist GND.</p>
+            </div>
+          </div>
+
+          <div class="hardware-test-grid">
+            <article class="hardware-test-card camera-test-card">
+              <div><span class="test-kicker">Live-Snapshot</span><h3>Kamera</h3><p>Startet die Kamera kurz, prüft ein vollständiges JPEG und zeigt das aktuelle Testbild an. Das Bild wird nicht gespeichert.</p></div>
+              <div class="hardware-device-status is-loading" data-hardware-status="camera" aria-live="polite"><span aria-hidden="true"></span><strong>Gerätestatus wird geprüft …</strong></div>
+              <button type="button" data-hardware-test="camera">Kamera testen</button>
+              <img class="camera-test-preview" data-camera-test-preview alt="Aktuelles Kameratestbild" hidden>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+            <article class="hardware-test-card microphone-test-card" data-microphone-test>
+              <div><span class="test-kicker">Audioeingang</span><h3>Mikrofon</h3><p>Startet eine frei stoppbare Aufnahme. Währenddessen zeigt der Live-Pegel das Eingangssignal; anschließend bleibt die WAV-Datei bis zum Neuladen dieser Seite beliebig oft abspielbar.</p></div>
+              <div class="hardware-device-status is-loading" data-hardware-status="microphone" aria-live="polite"><span aria-hidden="true"></span><strong>Gerätestatus wird geprüft …</strong></div>
+              <div class="microphone-test-actions">
+                <button type="button" data-microphone-start>Aufnahme starten</button>
+                <button class="ghost" type="button" data-microphone-stop disabled>Aufnahme stoppen</button>
+                <button class="ghost" type="button" data-microphone-device-play hidden>Über Klingellautsprecher abspielen</button>
+              </div>
+              <div class="microphone-level" data-microphone-level>
+                <div><span>Live-Pegel</span><strong data-microphone-level-text>0,0 %</strong></div>
+                <meter min="0" max="100" value="0" data-microphone-meter>0 %</meter>
+              </div>
+              <audio class="microphone-playback" data-microphone-playback controls preload="metadata" hidden></audio>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+            <article class="hardware-test-card">
+              <div><span class="test-kicker">Audioausgang</span><h3>Lautsprecher</h3><p>Spielt einen kurzen Testton über das konfigurierte Wiedergabegerät.</p></div>
+              <div class="hardware-device-status is-loading" data-hardware-status="speaker" aria-live="polite"><span aria-hidden="true"></span><strong>Gerätestatus wird geprüft …</strong></div>
+              <button type="button" data-hardware-test="speaker">Testton abspielen</button>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+            <article class="hardware-test-card">
+              <div><span class="test-kicker">GPIO %IR_LED_ENABLE_PIN%</span><h3>IR-Enable</h3><p>Schaltet den IR-Enable-Ausgang drei Sekunden HIGH und stellt danach den vorherigen Zustand wieder her.</p></div>
+              <div class="hardware-device-status is-loading" data-hardware-status="ir" aria-live="polite"><span aria-hidden="true"></span><strong>Gerätestatus wird geprüft …</strong></div>
+              <button type="button" data-hardware-test="ir">IR-Enable testen</button>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+            <article class="hardware-test-card">
+              <div><span class="test-kicker">GPIO %BELL_PIN%</span><h3>Klingeltaster</h3><p>Wartet zehn Sekunden auf einen Tastendruck. Dabei wird kein Anruf ausgelöst.</p></div>
+              <div class="hardware-device-status is-loading" data-hardware-status="button" aria-live="polite"><span aria-hidden="true"></span><strong>Gerätestatus wird geprüft …</strong></div>
+              <button type="button" data-hardware-test="button">Auf Tastendruck warten</button>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+            <article class="hardware-test-card">
+              <div><span class="test-kicker">R503</span><h3>Fingerabdrucksensor</h3><p>Wartet auf einen Finger und prüft Sensorverbindung sowie Bilderkennung.</p></div>
+              <div class="hardware-device-status is-loading" data-hardware-status="fingerprint" aria-live="polite"><span aria-hidden="true"></span><strong>Gerätestatus wird geprüft …</strong></div>
+              <button type="button" data-hardware-test="fingerprint">R503 testen</button>
+              <button class="ghost" type="button" data-hardware-test="fingerprint-reset">R503-Softreset</button>
+              <p>Startet nur den Sensor neu und prüft seine Verbindung. Gespeicherte Fingerabdrücke bleiben erhalten. Störungen werden überwacht; automatische Resets sind deaktiviert.</p>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+            <article class="hardware-test-card">
+              <div><span class="test-kicker">GPIO 25</span><h3>Relais</h3><p>Schaltet das Relais f&uuml;r die eingestellte Impulsdauer. Die angeschlossene Hausklingel oder der T&uuml;r&ouml;ffner wird dabei aktiviert.</p></div>
+              <div class="hardware-device-status is-loading" data-hardware-status="relay" aria-live="polite"><span aria-hidden="true"></span><strong>Gerätestatus wird geprüft …</strong></div>
+              <button class="danger ghost" type="button" data-hardware-test="relay" data-confirm-relay>Relais testen</button>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+            <article class="hardware-test-card">
+              <div><span class="test-kicker">Gegen GND</span><h3>Zusätzliche Eingänge</h3><p>Wartet je zehn Sekunden darauf, dass der gewählte Eingang LOW wird.</p></div>
+              <div class="hardware-device-status-list">
+                <div class="hardware-device-status is-loading" data-hardware-status="input1" aria-live="polite"><span aria-hidden="true"></span><strong>Eingang 1 wird geprüft …</strong></div>
+                <div class="hardware-device-status is-loading" data-hardware-status="input2" aria-live="polite"><span aria-hidden="true"></span><strong>Eingang 2 wird geprüft …</strong></div>
+              </div>
+              <div class="test-button-row">
+                <button type="button" data-hardware-test="input1">Eingang 1 testen</button>
+                <button type="button" data-hardware-test="input2">Eingang 2 testen</button>
+              </div>
+              <p class="hardware-test-result" data-test-result aria-live="polite">Noch nicht getestet</p>
+            </article>
+          </div>
+        </section>
+
+        <section id="system" class="config-section system-section" hidden>
+          <div class="section-heading">
+            <div class="section-icon system-icon" aria-hidden="true">05</div>
+            <div>
+              <span class="eyebrow">Wartung</span>
+              <h2>System</h2>
+              <p>NexusEntry-Software oder den gesamten Raspberry Pi kontrolliert neu starten.</p>
+            </div>
+          </div>
+          <div class="system-actions">
+            <article class="system-action">
+              <div><strong>Software neu starten</strong><p>Startet Hauptanwendung und WebRTC-Medienserver neu. Linux und Netzwerk bleiben aktiv.</p></div>
+              <button class="ghost" type="submit" formaction="/restart" formmethod="post" data-confirm-restart>NexusEntry-Dienste neu starten</button>
+            </article>
+            <article class="system-action is-danger">
+              <div><strong>Raspberry Pi neu starten</strong><p>Startet das vollständige Betriebssystem und alle Dienste neu.</p></div>
+              <button class="danger ghost" type="submit" formaction="/reboot" formmethod="post" data-confirm-reboot>Raspberry Pi neu starten</button>
+            </article>
+          </div>
+        </section>
+
+        <div class="save-bar">
+          <div><span class="unsaved-dot" aria-hidden="true"></span><span data-save-state>Keine ungespeicherten Änderungen</span></div>
+          <button class="primary save-button" type="submit">Änderungen speichern</button>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  <footer>NexusEntry · Version %VERSIONINFO%</footer>
 </body>
 </html>

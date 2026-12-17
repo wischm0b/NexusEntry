@@ -1,0 +1,5 @@
+{
+  "enabled": false,
+  "server": "https://YOUR-IOBROKER-HOST:8091",
+  "fingerprint": ""
+}

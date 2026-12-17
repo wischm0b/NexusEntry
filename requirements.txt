@@ -1,0 +1,6 @@
+adafruit-blinka
+adafruit-circuitpython-fingerprint
+paho-mqtt>=1.6,<3
+pyserial>=3.5
+numpy>=1.21,<2
+opencv-python-headless==4.10.0.84

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NexusEntry · Besucher</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css?v=%VERSIONINFO%">
+  <script src="/app.js?v=%VERSIONINFO%" defer></script>
+</head>
+<body data-theme="dark" data-page="visitors">
+  <header>
+    <div class="topbar">
+      <a class="brand" href="/index.html" aria-label="Zur Startseite">
+        <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7m14 0a7 7 0 0 0-4.1-6.38M12 6.5A3.5 3.5 0 0 0 8.5 10c0 4.5-1 7.5-3 10M15.5 10A3.5 3.5 0 0 0 12 6.5M12 10v2.5c0 3.6-1 6.4-2 8M15.5 10v2.8c0 2.8-.5 5.2-1.4 7.2M19 12.5c0 3.2-.4 5.8-1.1 7.5"/></svg>
+        </span>
+        <span><strong>NexusEntry</strong><small>Smart Entry Station</small></span>
+      </a>
+      <div class="nav-actions">
+        <nav class="tabs" aria-label="Hauptnavigation">
+          <a class="tab" href="/index.html">Fingerabdrücke</a>
+          <a class="tab" href="/video.html">Kamera</a>
+          <a class="tab active" href="/visitors.html">Besucher</a>
+          <a class="tab" href="/settings.html">Konfiguration</a>
+        </nav>
+        <div class="theme-slot">
+          <button id="theme-toggle" type="button" aria-label="Darstellung wechseln"></button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="status" class="status">
+      <span class="status-indicator" aria-hidden="true"></span>
+      <div>
+        <strong data-status-message>%STATUS_MESSAGE%</strong>
+        <small data-status-time>Live-Status</small>
+      </div>
+    </div>
+
+    <section class="visitor-hero">
+      <div>
+        <span class="eyebrow">Lokal auf dem Raspberry Pi</span>
+        <h1>Besucher & Personen</h1>
+        <p>Aufnahmen vom Klingeltaster prüfen, Personen zuordnen und die Erkennung mit bestätigten Bildern verbessern.</p>
+      </div>
+      <div class="visitor-stats">
+        <div><strong>%VISITOR_COUNT%</strong><span>Aufnahmen</span></div>
+        <div><strong>%PERSON_COUNT%</strong><span>Personen</span></div>
+        <div><strong>%FACE_STATE%</strong><span>Erkennung</span></div>
+      </div>
+    </section>
+
+    <div class="visitor-page-grid">
+      <section class="full visitor-section">
+        <div class="visitor-section-heading">
+          <div>
+            <span class="eyebrow">Neueste zuerst</span>
+            <h2>Klingelaufnahmen</h2>
+            <p>Eine Zuordnung speichert den Gesichtsvektor als zusätzliches Trainingsbild.</p>
+          </div>
+          <a class="button ghost button-link" href="/settings.html#face-recognition">Erkennung konfigurieren</a>
+        </div>
+        <div class="visitor-grid">
+          %VISITOR_CARDS%
+        </div>
+      </section>
+
+      <section class="full visitor-section">
+        <div class="visitor-section-heading">
+          <div>
+            <span class="eyebrow">Lokale Datenbank</span>
+            <h2>Bekannte Personen</h2>
+            <p>Mehrere bestätigte Bilder bei unterschiedlichem Licht verbessern die Zuordnung.</p>
+          </div>
+        </div>
+        <div class="person-grid">
+          %PERSON_CARDS%
+        </div>
+      </section>
+
+      <section class="full privacy-note">
+        <strong>Nur zur Information</strong>
+        <p>Die Gesichtserkennung löst niemals den Türöffner aus. Bilder und Gesichtsvektoren bleiben lokal auf NexusEntry und werden nach den eingestellten Fristen entfernt.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer>NexusEntry · Version %VERSIONINFO%</footer>
+</body>
+</html>

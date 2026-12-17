@@ -1,81 +1,89 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="de">
 <head>
-  <!-- created with https://bootstrapformbuilder.com/ -->
-  <title>FingerprintDoorbell</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1" charset="utf-8">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/css/bootstrap.min.css" integrity="sha384-BVYiiSIFeK1dGmJRAkycuHAHRg32OmUcww7on3RYdg4Va+PmSTsz/K68vbdEjh4u" crossorigin="anonymous">
-  <style>
-	.alert-custom{
-		background-color:#cecece;
-		color:rgb(0, 0, 0);
-	}
-	.form-horizontal{
-		margin-left: 15px;
-		margin-right: 15px;
-	}
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NexusEntry · Kamera</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css?v=%VERSIONINFO%">
+  <script src="/app.js?v=%VERSIONINFO%" defer></script>
 </head>
-<body>
-	<script>
-		if (!!window.EventSource) {
-			var source = new EventSource('/events');
+<body data-theme="dark">
+  <header>
+    <div class="topbar">
+      <a class="brand" href="/index.html" aria-label="Zur Startseite">
+        <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7m14 0a7 7 0 0 0-4.1-6.38M12 6.5A3.5 3.5 0 0 0 8.5 10c0 4.5-1 7.5-3 10M15.5 10A3.5 3.5 0 0 0 12 6.5M12 10v2.5c0 3.6-1 6.4-2 8M15.5 10v2.8c0 2.8-.5 5.2-1.4 7.2M19 12.5c0 3.2-.4 5.8-1.1 7.5"/></svg>
+        </span>
+        <span>
+          <strong>NexusEntry</strong>
+          <small>Smart Entry Station</small>
+        </span>
+      </a>
+      <div class="nav-actions">
+        <nav class="tabs" aria-label="Hauptnavigation">
+          <a class="tab" href="/index.html">Fingerabdrücke</a>
+          <a class="tab active" href="/video.html">Kamera</a>
+          <a class="tab" href="/visitors.html">Besucher</a>
+          <a class="tab" href="/settings.html">Konfiguration</a>
+        </nav>
+        <div class="theme-slot">
+          <button id="theme-toggle" type="button" aria-label="Theme wechseln"></button>
+        </div>
+      </div>
+    </div>
+  </header>
 
-			source.addEventListener('open', function(e) {
-				console.log("Events Connected");
-			}, false);
+  <main>
+    <div id="status" class="status">
+      <strong data-status-message>%STATUS_MESSAGE%</strong>
+      <small data-status-time>Live-Status</small>
+    </div>
 
-			source.addEventListener('error', function(e) {
-				if (e.target.readyState != EventSource.OPEN) {
-				console.log("Events Disconnected");
-				}
-			}, false);
+    <div class="grid">
+      <section class="full">
+        <div class="call-state">
+          <span class="pill" id="call-state">Kein aktiver Ruf</span>
+          <span class="help">Die Kamera bleibt bis zum manuellen Start ausgeschaltet.</span>
+        </div>
+        <div class="video-shell">
+          <div id="video-placeholder" class="video-placeholder">
+            <h2>Livebild ist aus</h2>
+            <p>Starte es nur bei Bedarf. go2rtc aktiviert Kamera und Mikrofon erst für eine aktive WebRTC-Verbindung.</p>
+          </div>
+          <iframe id="video-stream" title="Livebild der Türkamera" data-src="%WEBRTC_VIEW_URL%" allow="autoplay" hidden></iframe>
+        </div>
+        <div class="actions" style="margin-top:14px">
+          <button id="start-video" class="primary" type="button">Livebild starten</button>
+          <button id="stop-video" type="button" hidden>Livebild stoppen</button>
+          <form action="/open" method="post">
+            <button class="danger" type="submit">Tür öffnen</button>
+          </form>
+        </div>
+      </section>
 
-			// event is fired when a new message from server was received
-			source.addEventListener('message', function(e) {
-				console.log("message", e.data);
-				document.getElementById('logMessages').innerHTML = event.data;
-			}, false);
+      <section>
+        <h3>Rufsignalisierung</h3>
+        <h2>Jarvis-Anbindung</h2>
+        <p class="help">
+          Beim Klingeln werden Call-ID, Zielnutzer, Status und der direkte
+          WebRTC-Endpunkt per MQTT veröffentlicht. Annahme, Ablehnen und Türöffnen
+          können über das Call-Command-Topic zurückgesendet werden.
+        </p>
+      </section>
 
-		}
-    </script>
+      <section>
+        <h3>Medienkanal</h3>
+        <h2>Gegensprechen</h2>
+        <p class="help">
+          Bild und Ton laufen nach der Annahme direkt zwischen Jarvis-App und
+          go2rtc auf dem Pi. Der ioBroker-Adapter transportiert ausschließlich
+          Signalisierung und Aktionen, nicht die Mediendaten.
+        </p>
+      </section>
+    </div>
+  </main>
 
-	<nav class="navbar navbar-inverse">
-		<div class="container-fluid">
-		  <div class="navbar-header">
-			<a class="navbar-brand" href="/">%HOSTNAME%</a>
-		  </div>
-		  <!--<ul class="nav navbar-nav">
-			<li><a href="/">Fingerprints</a></li>
-			<li><a href="/settings.html">Settings</a></li>
-			<li class="active"><a href="#">Video</a></li>
-		  </ul>-->
-		</div>
-	</nav>
-
-	<img src="stream.mjpg" width="1280" height="1024" />
-	<iframe src="http://192.168.178.143:8001/"/>
-
-	<fieldset>
-	<form class="form-horizontal">
-	<fieldset>
-	<div class="form-group">
-		<div class="col-md-4">
-			<button id="btnAnswer" name="btnAnswer" class="btn btn-info" type="submit" formaction="answer">Antworten</button>
-			<button id="btnOpenDoor" name="btnOpenDoor" class="btn btn-info" type="submit" formaction="open">Türe öffnen</button>
-		</div>
-	  </div>
-
-	</fieldset>
-	</form>-
-
-	<p></p>
-	<nav class="navbar navbar-default ">
-		<div class="container-fluid">
-		  <p class="navbar-text">FingerprintDoorbell, Version %VERSIONINFO%</p>
-		</div>
-	</nav>
-
+  <footer>NexusEntry · Version %VERSIONINFO%</footer>
 </body>
 </html>

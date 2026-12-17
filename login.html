@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NexusEntry · Anmeldung</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css?v=%VERSIONINFO%">
+</head>
+<body data-theme="dark" class="login-page">
+  <main class="login-shell">
+    <section class="login-card">
+      <a class="brand login-brand" href="/login.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7m14 0a7 7 0 0 0-4.1-6.38M12 6.5A3.5 3.5 0 0 0 8.5 10c0 4.5-1 7.5-3 10M15.5 10A3.5 3.5 0 0 0 12 6.5M12 10v2.5c0 3.6-1 6.4-2 8M15.5 10v2.8c0 2.8-.5 5.2-1.4 7.2M19 12.5c0 3.2-.4 5.8-1.1 7.5"/></svg>
+        </span>
+        <span><strong>NexusEntry</strong><small>Smart Entry Station</small></span>
+      </a>
+      <div>
+        <span class="eyebrow">Anmeldung</span>
+        <h1>Willkommen zurück</h1>
+        <p>Bitte mit dem lokalen NexusEntry-Administratorkonto anmelden.</p>
+      </div>
+      <p class="login-error %LOGIN_ERROR_CLASS%" role="alert">%LOGIN_ERROR%</p>
+      <form action="/login" method="post" class="login-form">
+        <input type="hidden" name="next" value="%LOGIN_NEXT%">
+        <div class="field">
+          <label for="login_username">Benutzername</label>
+          <input id="login_username" name="username" autocomplete="username" required autofocus>
+        </div>
+        <div class="field">
+          <label for="login_password">Passwort</label>
+          <input id="login_password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <button class="primary" type="submit">Anmelden</button>
+      </form>
+      <small class="login-note">Die Anmeldung ist ausschließlich über die verschlüsselte HTTPS-Adresse vorgesehen.</small>
+    </section>
+  </main>
+</body>
+</html>

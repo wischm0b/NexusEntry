@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NexusEntry · Diagnosekonsole</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css?v=%VERSIONINFO%">
+  <script src="/app.js?v=%VERSIONINFO%" defer></script>
+</head>
+<body data-theme="dark" data-page="console">
+  <header>
+    <div class="topbar">
+      <a class="brand" href="/index.html"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7m14 0a7 7 0 0 0-4.1-6.38M12 6.5A3.5 3.5 0 0 0 8.5 10c0 4.5-1 7.5-3 10M15.5 10A3.5 3.5 0 0 0 12 6.5M12 10v2.5c0 3.6-1 6.4-2 8M15.5 10v2.8c0 2.8-.5 5.2-1.4 7.2M19 12.5c0 3.2-.4 5.8-1.1 7.5"/></svg></span><span><strong>NexusEntry</strong><small>Smart Entry Station</small></span></a>
+      <div class="nav-actions">
+        <nav class="tabs" aria-label="Hauptnavigation">
+          <a class="tab" href="/index.html">Fingerabdrücke</a>
+          <a class="tab" href="/video.html">Kamera</a>
+          <a class="tab" href="/visitors.html">Besucher</a>
+          <a class="tab" href="/settings.html">Konfiguration</a>
+          <a class="tab active" href="/console.html">Konsole</a>
+        </nav>
+        <div class="theme-slot"><button id="theme-toggle" type="button" aria-label="Darstellung wechseln"></button></div>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="console-hero">
+      <div><span class="eyebrow">Abgesicherte Systemdiagnose</span><h1>Pi-Konsole</h1><p>Nur fest freigegebene, nicht verändernde Diagnosebefehle. Keine Shell-Auswertung und kein sudo.</p></div>
+      <span class="section-badge">Nur mit Login</span>
+    </section>
+    <section class="terminal-card">
+      <div class="terminal-toolbar"><span></span><span></span><span></span><strong>nexusentry diagnostics</strong></div>
+      <pre class="terminal-output" data-console-output aria-live="polite">NexusEntry Diagnosekonsole
+Mit „help“ werden alle verfügbaren Befehle angezeigt.</pre>
+      <form class="terminal-input-row" data-console-form>
+        <label for="console_command">nexusentry $</label>
+        <input id="console_command" name="command" list="console_commands" value="help" autocomplete="off" spellcheck="false">
+        <datalist id="console_commands">
+          <option value="help"><option value="status"><option value="logs"><option value="media-logs">
+          <option value="camera"><option value="audio"><option value="disk"><option value="memory">
+          <option value="temperature"><option value="network"><option value="uptime">
+        </datalist>
+        <button class="primary" type="submit">Ausführen</button>
+      </form>
+    </section>
+  </main>
+  <footer>NexusEntry · Version %VERSIONINFO%</footer>
+</body>
+</html>

@@ -1,15 +1,16 @@
-import RPi.GPIO as GPIO
-import time
-import board
-import busio
-from digitalio import DigitalInOut, Direction
-import adafruit_fingerprint
-import json
-from typing import NamedTuple
-from enum import Enum
-import os
+from __future__ import annotations
 
-touchRingPin = 18
+from dataclasses import dataclass
+from enum import Enum
+from html import escape
+import json
+import os
+from pathlib import Path
+import threading
+import time
+from typing import Callable
+
+
 FINGERPRINT_LED_FLASHING = 2
 FINGERPRINT_LED_BREATHING = 1
 FINGERPRINT_LED_ON = 3
@@ -20,560 +21,662 @@ FINGERPRINT_LED_GREEN = 4
 FINGERPRINT_LED_YELLOW = 5
 FINGERPRINT_LED_CYAN = 6
 FINGERPRINT_LED_WHITE = 7
+FINGERPRINT_LED_OFF = 4
+FINGERPRINT_LED_GRADUAL_ON = 5
+FINGERPRINT_LED_GRADUAL_OFF = 6
 
-import serial
-uart = serial.Serial("/dev/ttyS0", baudrate=57600, timeout=1)
-finger = adafruit_fingerprint.Adafruit_Fingerprint(uart)
-
-connected = False
 
 class EnrollResult(Enum):
     ok = 1
     error = 2
-    
+
+
 class ScanResult(Enum):
     noFinger = 1
     matchFound = 2
     noMatchFound = 3
     error = 4
 
-class NewFinger(NamedTuple):
-    enrollResult: EnrollResult = EnrollResult.error
+
+@dataclass(frozen=True)
+class FingerMatch:
+    scanResult: ScanResult = ScanResult.error
+    matchId: int = 0
+    matchName: str = "unknown"
+    matchConfidence: int = 0
     returnCode: int = 0
 
-def notifyClients(message):
-  messageWithTimestamp = f'[{time.ctime()}]:  {message}'
-  print(messageWithTimestamp)
-  #addLogMessage(messageWithTimestamp)
-  #events.send(getLogMessagesAsHtml().c_str(),"message",millis(),1000)
-  #mqttRootTopic = settingsManager.getAppSettings().mqttRootTopic
-  #mqttClient.publish((str(mqttRootTopic) + "/lastLogMessage"), message)
-  
-class UpdateJson:
-    filename = 'fingerList.json'
-    @classmethod
-    def new(self, index, name):
-        filename = UpdateJson.filename
-        content_dict = {
-            'ID': index,
-            'Name': name,
-            'Saved': time.time(),
-            'LastUse':time.time()
-        }
-        if not os.path.isfile(filename):
-            with open(filename, "w") as f:
-                startData = {"Fingerprints" : []}
-                json.dump(startData, f, indent=4)
-        with open(filename,'r+', encoding='utf-8') as file:
-            file_data = json.load(file)
-            file_data["Fingerprints"].append(content_dict)
-            file.seek(0)
-            json.dump(file_data, file, indent = 4)
-        return
-    
-    def delete(index):
-        filename = UpdateJson.filename
-        with open(filename, "r") as f:
-            data = json.load(f)
 
-        for i, entry in enumerate(data["Fingerprints"]):
-            print(entry)
-            if data["Fingerprints"][i]["ID"] == index:
-                data["Fingerprints"].pop(i)
-                break
+class FingerprintStore:
+    def __init__(self, filename: str = "fingerList.json"):
+        self.path = Path(filename)
 
-        with open(filename, "w") as f:
-            json.dump(data, f, indent=4)
-        return
-    
-    def deleteAll():
-        filename = UpdateJson.filename
-        data = {
-        "Fingerprints": []
-        }
+    def _target(self) -> Path:
+        # Deployments use a symlink into /opt/fingerprint-doorbell/shared.
+        # Resolving it before os.replace keeps that symlink intact.
+        return self.path.resolve(strict=False)
 
-        with open(filename, "w") as f:
-            json.dump(data, f, indent=4)
-        return
-    
-    def rename(index, name):
-        filename = UpdateJson.filename
-        with open(filename, "r") as f:
-            data = json.load(f)
+    def load(self) -> list[dict]:
+        target = self._target()
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            return []
 
-        for i, item in enumerate(data["Fingerprints"]):
-            if data["Fingerprints"][i]["ID"] == index:              
-                data["Fingerprints"][i]["Name"] = name
-                break
+        result = []
+        for item in data.get("Fingerprints", []):
+            try:
+                finger_id = int(item["ID"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 1 <= finger_id <= 200:
+                result.append(
+                    {
+                        "ID": finger_id,
+                        "Name": str(item.get("Name") or f"Finger {finger_id}"),
+                        "Saved": float(item.get("Saved") or time.time()),
+                        "LastUsed": float(item.get("LastUsed", item.get("LastUse", 0)) or 0),
+                    }
+                )
+        return sorted(result, key=lambda item: item["ID"])
 
-        with open(filename, "w") as f:
-            json.dump(data, f, indent=4)
-        return
-    
-    def used(id):
-        filename = UpdateJson.filename
-        with open(filename, "r") as f:
-            data = json.load(f)
+    def save(self, entries: list[dict]) -> None:
+        target = self._target()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f".{target.name}.tmp")
+        payload = {"Fingerprints": sorted(entries, key=lambda item: int(item["ID"]))}
+        with temporary.open("w", encoding="utf-8", newline="\n") as file:
+            json.dump(payload, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, target)
 
-        for i, item in enumerate(data["Fingerprints"]):
-            if ["Fingerprints"][i]["ID"] == index:
-                data["Fingerprints"][i]["LastUsed"] = time.time()
-                break
 
-        with open(filename, "w") as f:
-            json.dump(data, f, indent=4)
-        return
-    
 class FingerprintManager:
-    lastTouchState = False
-    fingerCountOnSensor = 0
+    FingerMatch = FingerMatch
     ignoreTouchRing = False
+    lastTouchState = False
     lastIgnoreTouchRing = False
-    fingerList = ""
-    
-    class FingerMatch(NamedTuple):
-        #scanResult: ScanResult = ScanResult.noFinger
-        scanResult: str = ""
-        matchId: int = 0
-        matchName: str = "unknown"
-        matchConfidence: int = 0
-        returnCode: int = 0
-    
-    def __init__(self):
-        print("something")
-    
+    fingerList: list[dict] = []
+    last_error = ""
+
+    _touch_pin = 24
+    _lock = threading.RLock()
+    _sensor = None
+    _gpio = None
+    _adafruit = None
+    _serial = None
+    _store = FingerprintStore()
+    _status_callback: Callable[[str], None] | None = None
+    connected = False
+    _led_colors = {
+        "red": FINGERPRINT_LED_RED,
+        "blue": FINGERPRINT_LED_BLUE,
+        "purple": FINGERPRINT_LED_PURPLE,
+        "green": FINGERPRINT_LED_GREEN,
+        "yellow": FINGERPRINT_LED_YELLOW,
+        "cyan": FINGERPRINT_LED_CYAN,
+        "white": FINGERPRINT_LED_WHITE,
+    }
+    _led_patterns = {
+        "breathing": FINGERPRINT_LED_BREATHING,
+        "flashing": FINGERPRINT_LED_FLASHING,
+        "on": FINGERPRINT_LED_ON,
+        "off": FINGERPRINT_LED_OFF,
+        "gradual_on": FINGERPRINT_LED_GRADUAL_ON,
+        "gradual_off": FINGERPRINT_LED_GRADUAL_OFF,
+    }
+    _led_profiles = {
+        "ready": (FINGERPRINT_LED_BLUE, FINGERPRINT_LED_BREATHING, 250, 0),
+        "scan": (FINGERPRINT_LED_BLUE, FINGERPRINT_LED_FLASHING, 30, 0),
+        "success": (FINGERPRINT_LED_PURPLE, FINGERPRINT_LED_ON, 0, 0),
+        "error": (FINGERPRINT_LED_RED, FINGERPRINT_LED_ON, 0, 0),
+    }
+
     @classmethod
-    def connect(self):
-        GPIO.setmode(GPIO.BCM)
-        GPIO.setup(touchRingPin, GPIO.IN) #Pull Down?
-        
-        finger.set_led(FINGERPRINT_LED_BLUE, FINGERPRINT_LED_FLASHING, 25, 0) # sensor connected signal
-        finger.read_templates()
-        print(f'Reading sensor parameters');
-        finger.read_sysparam()
-        print(f'Status: 0x{finger.status_register}')
-        print(f'Sys ID: 0x{finger.system_id}')
-        print(f'Security level: {finger.security_level}')
-        print(f'Device address: {finger.device_address}')
-        print(f'Baud rate: {finger.baudrate}')
-        print(f'Sensor contains {len(finger.templates)} templates')
-        
-        FingerprintManager.loadFingerListFromPrefs()
-        
-        connected = True;
-        return connected;
-    
-    def updateTouchState(touched):
-        if (touched != FingerprintManager.lastTouchState) or (FingerprintManager.ignoreTouchRing != FingerprintManager.lastIgnoreTouchRing):
-        # check if sensor or ring is touched
-            if touched:
-                # turn touch indicator on:
-                finger.set_led(FINGERPRINT_LED_RED, FINGERPRINT_LED_FLASHING, 25, 0)
-            else:
-                # turn touch indicator off
-                FingerprintManager.setLedRingReady()
+    def configure(
+        cls,
+        touch_pin: int = 24,
+        status_callback: Callable[[str], None] | None = None,
+        sensor=None,
+        gpio=None,
+        adafruit_module=None,
+        led_profiles: dict | None = None,
+    ) -> None:
+        cls._touch_pin = touch_pin
+        cls._status_callback = status_callback
+        if sensor is not None:
+            cls._sensor = sensor
+        if gpio is not None:
+            cls._gpio = gpio
+        if adafruit_module is not None:
+            cls._adafruit = adafruit_module
+        if led_profiles:
+            cls.configure_led_profiles(led_profiles)
 
-        FingerprintManager.lastTouchState = touched
-        FingerprintManager.lastIgnoreTouchRing = FingerprintManager.ignoreTouchRing
-        return
-    
-    def scanFingerprint():
-        fingerMatch = FingerprintManager.FingerMatch
-        fingerMatch.scanResult = ScanResult.error
-        
-        #if not connected:
-        #    return fingerMatch
+    @classmethod
+    def configure_led_profiles(cls, profiles: dict) -> None:
+        for name in {"ready", "scan", "success", "error"}:
+            profile = profiles.get(name, {})
+            color = cls._led_colors.get(str(profile.get("color", "")).lower())
+            pattern = cls._led_patterns.get(str(profile.get("pattern", "")).lower())
+            if color is None or pattern is None:
+                continue
+            speed = max(0, min(255, int(profile.get("speed", 0) or 0)))
+            cls._led_profiles[name] = (color, pattern, speed, 0)
 
-        # finger detection by capacitive touchRing state (increased sensitivy but error prone due to rain)
-        ringTouched = FingerprintManager.isRingTouched()
-        #print(f'Ring Touched? {ringTouched}, Last Touch? {FingerprintManager.lastTouchState}')
-        if not FingerprintManager.ignoreTouchRing:
-            if ringTouched or FingerprintManager.lastTouchState:
-                FingerprintManager.updateTouchState(ringTouched)
-            else:
-                FingerprintManager.updateTouchState(False)
-                fingerMatch.scanResult = ScanResult.noFinger
-                return fingerMatch
+    @classmethod
+    def _set_led_profile(cls, name: str) -> None:
+        if cls._sensor:
+            cls._sensor.set_led(*cls._led_profiles[name])
 
-        doAnotherScan = True
-        scanPass = 0
-        #for scanPass in range(10):
-        while doAnotherScan:
-            doAnotherScan = False
-            scanPass += 1
+    @classmethod
+    def _notify(cls, message: str) -> None:
+        print(f"[{time.ctime()}] {message}")
+        if cls._status_callback:
+            cls._status_callback(message)
 
-############################################################
-# STEP 1: Get Image from Sensor
-############################################################
-            doImaging = True
-            imagingPass = 0
-            while doImaging:
-                doImaging = False
-                imagingPass += 1
-                fingerMatch.returnCode = finger.get_image()
-                #i = finger.get_image()
-                #if i == adafruit_fingerprint.OK:
-                #print(f'Result: {fingerMatch.returnCode}')
-                
-                if fingerMatch.returnCode == adafruit_fingerprint.OK:
-                    # Important: do net set touch state to true yet! Reason:
-                    # - if touchRing is NOT ignored, FingerprintManager.updateTouchState(true) was already called a few lines up, ring is already flashing red
-                    # - if touchRing IS ignored, wait for next step because image still can be "too messy" (=raindrop on sensor), and we don't want to flash red in this case
-                    #FingerprintManager.updateTouchState(true)
-                    print("Image taken")
-                    break
-                elif fingerMatch.returnCode == adafruit_fingerprint.PACKETRECIEVEERR or fingerMatch.returnCode == adafruit_fingerprint.NOFINGER: # occurs from time to time, handle it like a "nofinger detected but touched" situation
-                    if ringTouched:
-                        #no finger on sensor but ring was touched -> ring event
-                        #Serial.println("ring touched")
-                        FingerprintManager.updateTouchState(True)
-                        if imagingPass < 15: 	# up to x image passes in a row are taken after touch ring was touched until noFinger will raise a noMatchFound event
-                            doImaging = True	# scan another image
-                            time.sleep(50 / 1000)
-                            #break
-                        else:
-                          print("15 times no image after touching ring")
-                          fingerMatch.scanResult = ScanResult.noMatchFound
-                          return fingerMatch
-                    else:
-                        if FingerprintManager.ignoreTouchRing and scanPass > 1:
-                          # the scan(s) in last iteration(s) have not found any match, now the finger was released (=no finger) -> return "no match" as result
-                          fingerMatch.scanResult = ScanResult.noMatchFound
-                        else:
-                          fingerMatch.scanResult = ScanResult.noFinger
-                          FingerprintManager.updateTouchState(False)
-                        return fingerMatch
+    @classmethod
+    def connect(cls) -> bool:
+        with cls._lock:
+            try:
+                if cls._gpio is None:
+                    import RPi.GPIO as GPIO
 
-                elif fingerMatch.returnCode == adafruit_fingerprint.IMAGEFAIL:
-                  print("Imaging error")
-                  FingerprintManager.updateTouchState(True)
-                  return fingerMatch
-                else:
-                  print("Unknown error")
-                  return fingerMatch
-                
+                    cls._gpio = GPIO
+                if cls._adafruit is None:
+                    import adafruit_fingerprint
 
-############################################################
-# STEP 2: Convert Image to feature map
-############################################################
-            fingerMatch.returnCode = finger.image_2_tz()
-            if fingerMatch.returnCode == adafruit_fingerprint.OK:
-                print("Image converted")
-                FingerprintManager.updateTouchState(True)
-                #break
-            elif fingerMatch.returnCode == adafruit_fingerprint.IMAGEMESS:
-                print("Image too messy")
-                return fingerMatch
-            elif fingerMatch.returnCode == adafruit_fingerprint.PACKETRECIEVEERR:
-                print("Communication error")
-                return fingerMatch
-            elif fingerMatch.returnCode == adafruit_fingerprint.FEATUREFAIL:
-                print("Could not find fingerprint features")
-                return fingerMatch
-            elif fingerMatch.returnCode == adafruit_fingerprint.INVALIDIMAGE:
-                Serial.println("Could not find fingerprint features")
-                return fingerMatch
-            else:
-                print("Unknown error")
-                return fingerMatch
-            
-###########################################################
-# STEP 3: Search DB for matching features
-###########################################################
-            fingerMatch.returnCode = finger.finger_search()
-            if fingerMatch.returnCode == adafruit_fingerprint.OK:
-                # found a match!
-                finger.set_led(FINGERPRINT_LED_PURPLE, FINGERPRINT_LED_ON, 0)
-                fingerMatch.scanResult = ScanResult.matchFound
-                fingerMatch.matchId = finger.finger_id
-                fingerMatch.matchConfidence = finger.confidence
-                fingerMatch.matchName = FingerprintManager.fingerList[finger.finger_id - 1]["Name"]
-                print(fingerMatch.matchName)
-            elif fingerMatch.returnCode == adafruit_fingerprint.PACKETRECIEVEERR:
-                print("Communication error")
-            elif fingerMatch.returnCode == adafruit_fingerprint.NOTFOUND:
-                print("Did not find a match. (Scan #" + str(scanPass) + " of 5)")
-                fingerMatch.scanResult = ScanResult.noMatchFound
-                if scanPass < 5: # max 5 Scans until no match found is given back as result
-                    doAnotherScan = True
-            else:
-                print("Unknown error")
+                    cls._adafruit = adafruit_fingerprint
+                if cls._sensor is None:
+                    import serial
 
-        return fingerMatch
-    
-    def loadFingerListFromPrefs():
-        finger.read_templates()
-        len(finger.templates)
-        filepath = os.getcwd() + '/fingerList.json'
-        if os.path.isfile(filepath):
-            with open(filepath, 'r') as f:
-                FingerprintManager.fingerList = json.load(f)["Fingerprints"]
-            print(f'{str(len(FingerprintManager.fingerList))} fingers loaded from preferences.')
-            if len(FingerprintManager.fingerList) != len(finger.templates):
-                notifyClients(f'Warning: Fingerprint count mismatch! {len(finger.templates)} fingerprints stored on sensor, but we are aware of {len(FingerprintManager.fingerList)} fingerprints.') 
-        else:
-            print('JSON file not found')
-        return
-    
-    def enrollFinger(index, name):
-            #Take a 2 finger images and template it, then store in 'index'
-        print(f'Index: {index}, Name: {name}')
-        for fingerimg in range(1, 3):
-            if fingerimg == 1:
-                print("Place finger on sensor...", end="")
-            else:
-                print("Place same finger again...", end="")
+                    cls._serial = serial.Serial("/dev/ttyS0", baudrate=57600, timeout=1)
+                    cls._sensor = cls._adafruit.Adafruit_Fingerprint(cls._serial)
 
-            while True:
-                i = finger.get_image()
-                if i == adafruit_fingerprint.OK:
-                    print("Image taken")
-                    break
-                if i == adafruit_fingerprint.NOFINGER:
-                    print(".", end="")
-                elif i == adafruit_fingerprint.IMAGEFAIL:
-                    print("Imaging error")
-                    return False
-                else:
-                    print("Other error")
-                    return False
-
-            print("Templating...", end="")
-            i = finger.image_2_tz(fingerimg)
-            if i == adafruit_fingerprint.OK:
-                print("Templated")
-            else:
-                if i == adafruit_fingerprint.IMAGEMESS:
-                    print("Image too messy")
-                elif i == adafruit_fingerprint.FEATUREFAIL:
-                    print("Could not identify features")
-                elif i == adafruit_fingerprint.INVALIDIMAGE:
-                    print("Image invalid")
-                else:
-                    print("Other error")
+                cls._gpio.setmode(cls._gpio.BCM)
+                cls._gpio.setup(
+                    cls._touch_pin,
+                    cls._gpio.IN,
+                    pull_up_down=cls._gpio.PUD_UP,
+                )
+                cls._set_led_profile("scan")
+                cls._sensor.read_templates()
+                cls._sensor.read_sysparam()
+                cls.connected = True
+                cls.loadFingerListFromPrefs()
+                cls.setLedRingReady()
+                cls._notify(
+                    f"Fingerprint-Sensor bereit: {len(cls._sensor.templates)} Templates."
+                )
+                return True
+            except Exception as exc:
+                cls.connected = False
+                cls.last_error = f"Verbindung zum Fingerprint-Sensor fehlgeschlagen: {exc}"
+                cls._notify(cls.last_error)
                 return False
 
-            if fingerimg == 1:
-                print("Remove finger")
-                time.sleep(1)
-                while i != adafruit_fingerprint.NOFINGER:
-                    i = finger.get_image()
+    @classmethod
+    def close(cls) -> None:
+        with cls._lock:
+            cls.connected = False
+            if cls._serial is not None:
+                try:
+                    cls._serial.close()
+                except Exception:
+                    pass
 
-        print("Creating model...", end="")
-        i = finger.create_model()
-        if i == adafruit_fingerprint.OK:
-            print("Created")
-        else:
-            if i == adafruit_fingerprint.ENROLLMISMATCH:
-                print("Prints did not match")
-            else:
-                print("Other error")
-            return False
-
-        print(f'Storing model {index}...')
-        i = finger.store_model(int(index))
-        if i == adafruit_fingerprint.OK:
-            print("Stored")
-            print(index)
-            UpdateJson.new(index = index, name = name)
-            FingerprintManager.loadFingerListFromPrefs()
-            
-        else:
-            if i == adafruit_fingerprint.BADLOCATION:
-                print("Bad storage location")
-            elif i == adafruit_fingerprint.FLASHERR:
-                print("Flash storage error")
-            else:
-                print("Other error")
-            return False
-
-        return True
-        """newFinger = NewFinger(EnrollResult.error, adafruit_fingerprint.INVALIDIMAGE)
-        
-        lastTouchState = True # after enrollment, scan mode kicks in again. Force update of the ring light back to normal on first iteration of scan mode.
-        notifyClients(f'Enrollment for id #{str(index)} started. We need to scan your finger 5 times until enrollment is completed.')
-               
-        # Repeat n times to get better resulting templates (as stated in R503 documentation up to 6 combined image samples possible, but I got an communication error when trying more than 5 samples, so dont go >5)
-        for nTimes in range(5):
-          notifyClients(f'Take #{str(nTimes)} (place your finger on the sensor until led ring stops flashing, then remove it).')
-          if nTimes != 0: # not on first run
-            time.sleep(2)
-            while (newFinger.returnCode != adafruit_fingerprint.NOFINGER):
-                newFinger = NewFinger(newFinger.enrollResult, finger.get_image())
-        
-          print(f'Taking image sample {nTimes + 1}: ') 
-          #finger.set_led(FINGERPRINT_LED_PURPLE, FINGERPRINT_LED_FLASHING, 25, 0)
-          finger.set_led(1, 2, 15, 0)
-          while newFinger.returnCode != adafruit_fingerprint.OK:
-            newFinger = NewFinger(newFinger.enrollResult, finger.get_image())
-            
-            if newFinger.returnCode == adafruit_fingerprint.OK:
-              print("taken, ")
-              break
-            elif newFinger.returnCode == adafruit_fingerprint.NOFINGER:
-              break
-            elif newFinger.returnCode == adafruit_fingerprint.PACKETRECIEVEERR:
-              print("Communication error, ")
-              break
-            elif newFinger.returnCode == adafruit_fingerprint.IMAGEFAIL:
-              print("Imaging error, ")
-              break
-            else:
-              print("Unknown error, ")
-              break
-            
-          # OK success!
-        
-            newFinger = NewFinger(newFinger.enrollResult, finger.image_2_tz(nTimes))
-          
-            if newFinger.returnCode == adafruit_fingerprint.OK:
-                print("converted")
-                break
-            elif newFinger.returnCode == adafruit_fingerprint.IMAGEMESS:
-                print("too messy")
-                return newFinger
-            elif newFinger.returnCode == adafruit_fingerprint.PACKETRECIEVEERR:
-                print("Communication error")
-                return newFinger
-            elif newFinger.returnCode == adafruit_fingerprint.FEATUREFAIL:
-                print("Could not find fingerprint features")
-                return newFinger
-            elif newFinger.returnCode == adafruit_fingerprint.INVALIDIMAGE:
-                print("Could not find fingerprint features")
-                return newFinger
-            else:
-                print("Unknown error")
-                return newFinger
-
-          finger.set_led(FINGERPRINT_LED_PURPLE, FINGERPRINT_LED_ON, 0)
-
-        # OK converted!
-        print(f'Creating model for #{str(id)}')
-        
-        newFinger = NewFinger(newFinger.enrollResult, finger.create_model())
-
-        if newFinger.returnCode == adafruit_fingerprint.OK:
-            print("Prints matched!")
-        elif newFinger.returnCode == adafruit_fingerprint.PACKETRECIEVEERR:
-            print("Communication error")
-            return newFinger
-        elif newFinger.returnCode == adafruit_fingerprint.ENROLLMISMATCH:
-            print("Fingerprints did not match")
-            return newFinger
-        else:
-            print("Unknown error")
-            return newFinger
-        
-        print(f'ID {str(index)}')
-        newFinger = NewFinger(newFinger.enrollResult, finger.store_model(index))
-
-        if newFinger.returnCode == adafruit_fingerprint.OK:
-            print("Stored!")
-            newFinger = NewFinger(EnrollResult.ok, newFinger.returnCode)
-            #fingerList[index][Name] = name
-            UpdateJson.new(index, name)
-            FingerprintManager.loadFingerListFromPrefs()
-            
-        elif newFinger.returnCode == adafruit_fingerprint.PACKETRECIEVEERR:
-            print("Communication error")
-            return newFinger
-        elif newFinger.returnCode == adafruit_fingerprint.BADLOCATION:
-            print("Could not store in that location")
-            return newFinger
-        elif newFinger.returnCode == adafruit_fingerprint.FLASHERR:
-            print("Error writing to flash")
-            return newFinger
-        else:
-            print("Unknown error")
-            return newFinger
-
-        #finger.LEDcontrol(FINGERPRINT_LED_OFF, 0, FINGERPRINT_LED_RED);
-        return newFinger"""
-
-    def deleteFinger(index):
-        if (index > 0) and (index <= 200):
-            result = finger.delete_model(index)
-            if result != adafruit_fingerprint.OK:
-                notifyClients(f'Delete of finger template #{index} from sensor failed with code {result}')
-                return
-            else:
-                for i, item in enumerate(FingerprintManager.fingerList):
-                    if FingerprintManager.fingerList[i]["ID"] == index:
-                        FingerprintManager.fingerList.pop(i)
-                        UpdateJson.delete(index)
-                        
-                        print(f'Finger template #{str(index)} deleted from sensor and prefs.')
-                        break        
-                
-    def renameFinger(index : int, newName):
-        if (index > 0) and (index <= 200):
-            UpdateJson.rename(index, newName)           
-            #FingerprintManager.fingerList[index] = newName
-            for i, item in enumerate(FingerprintManager.fingerList):
-                if FingerprintManager.fingerList[i]["ID"] == index:
-                    print(f'Finger template #{str(index)} renamed from {FingerprintManager.fingerList[i]["Name"]} to {newName}')
-                    FingerprintManager.fingerList[i]["Name"] = newName
-                    break
-        
-    def getFingerListAsHtmlOptionList():
-        htmlOptions = ""
-        for i, item in enumerate(FingerprintManager.fingerList):
-            option = ""
-            if i == 0:
-                option = "<option value=\"" + str(i + 1) + "\" selected>" + str(i + 1) + " - " + item["Name"] + "</option>"
-            else:
-                option = "<option value=\"" + str(i + 1) + "\">" + str(i + 1) + " - " + item["Name"] + "</option>"
-            htmlOptions += option
-        return htmlOptions
-    
-    def setIgnoreTouchRing(state):
-        if FingerprintManager.ignoreTouchRing != state:
-            FingerprintManager.ignoreTouchRing = state
-            if state == True:
-                notifyClients("IgnoreTouchRing is now 'on'")
-            else:
-                notifyClients("IgnoreTouchRing is now 'off'")
-                
-    def isRingTouched():
-        if GPIO.input(touchRingPin) == False: # LOW = touched. Caution: touchSignal on this pin occour only once (at beginning of touching the ring, not every iteration if you keep your finger on the ring)
-            return True
-        else:
-            return False
-        
-    def isFingerOnSensor(self):
-        #get an image
-        returnCode = finger.getImage()
-        if returnCode == adafruit_fingerprint.OK:
-            # try to find fingerprint features in image, because image taken does not already means finger on sensor, could also be a raindrop
-            returnCode = finger.image_2_tz()
-            if returnCode == adafruit_fingerprint.OK:
+    @classmethod
+    def softReset(cls) -> bool:
+        """Manually reboot the module and verify it; never alter stored templates."""
+        with cls._lock:
+            try:
+                if cls._sensor is None:
+                    raise RuntimeError("Sensor wurde nicht initialisiert.")
+                cls.connected = False
+                if cls._serial is not None:
+                    cls._serial.reset_input_buffer()
+                cls._sensor.soft_reset()
+                time.sleep(0.3)
+                verified = cls._sensor.verify_password()
+                # Driver releases return either a boolean or the protocol's
+                # integer OK code (0). Do not interpret that successful 0 as False.
+                handshake_ok = verified if isinstance(verified, bool) else verified == cls._code("OK")
+                if not handshake_ok:
+                    raise RuntimeError("Sensor antwortet nach dem Reset nicht korrekt.")
+                if cls._sensor.read_sysparam() != cls._code("OK"):
+                    raise RuntimeError("Systemparameter nach Reset nicht lesbar.")
+                if cls._sensor.read_templates() != cls._code("OK"):
+                    raise RuntimeError("Template-Liste nach Reset nicht lesbar.")
+                cls.lastTouchState = False
+                cls.lastIgnoreTouchRing = cls.ignoreTouchRing
+                cls.setLedRingReady()
+                cls.connected = True
+                cls.last_error = ""
+                cls._notify("R503-Softreset erfolgreich; Sensor antwortet wieder. Bitte Fingererkennung testen.")
                 return True
+            except Exception as exc:
+                cls.last_error = f"R503-Softreset fehlgeschlagen: {exc}"
+                cls._notify(cls.last_error)
+                return False
+
+    @classmethod
+    def _code(cls, name: str, default: int = -999) -> int:
+        return int(getattr(cls._adafruit, name, default))
+
+    @classmethod
+    def _entry_for_id(cls, finger_id: int) -> dict | None:
+        return next(
+            (item for item in cls.fingerList if int(item["ID"]) == int(finger_id)),
+            None,
+        )
+
+    @classmethod
+    def loadFingerListFromPrefs(cls) -> list[dict]:
+        with cls._lock:
+            cls.fingerList = cls._store.load()
+            if cls._sensor is None:
+                return cls.fingerList
+
+            cls._sensor.read_templates()
+            sensor_ids = {int(item) for item in cls._sensor.templates}
+            known_ids = {int(item["ID"]) for item in cls.fingerList}
+            missing_metadata = sorted(sensor_ids - known_ids)
+            if missing_metadata:
+                now = time.time()
+                cls.fingerList.extend(
+                    {
+                        "ID": finger_id,
+                        "Name": f"Finger {finger_id}",
+                        "Saved": now,
+                        "LastUsed": 0,
+                    }
+                    for finger_id in missing_metadata
+                )
+                cls._store.save(cls.fingerList)
+                cls.fingerList.sort(key=lambda item: item["ID"])
+
+            stale_ids = sorted(known_ids - sensor_ids)
+            if stale_ids:
+                cls._notify(
+                    "Warnung: Metadaten ohne Sensor-Template für Slot(s) "
+                    + ", ".join(map(str, stale_ids))
+                )
+            return cls.fingerList
+
+    @classmethod
+    def updateTouchState(cls, touched: bool) -> None:
+        if (
+            touched != cls.lastTouchState
+            or cls.ignoreTouchRing != cls.lastIgnoreTouchRing
+        ):
+            if touched:
+                cls._set_led_profile("scan")
+            else:
+                cls.setLedRingReady()
+        cls.lastTouchState = touched
+        cls.lastIgnoreTouchRing = cls.ignoreTouchRing
+
+    @classmethod
+    def isRingTouched(cls) -> bool:
+        return cls._gpio.input(cls._touch_pin) == cls._gpio.LOW
+
+    @classmethod
+    def scanFingerprint(cls) -> FingerMatch:
+        if not cls.connected:
+            return FingerMatch(ScanResult.error, returnCode=-1)
+
+        with cls._lock:
+            ring_touched = cls.isRingTouched()
+            if not cls.ignoreTouchRing:
+                if not ring_touched and not cls.lastTouchState:
+                    cls.updateTouchState(False)
+                    return FingerMatch(ScanResult.noFinger)
+                cls.updateTouchState(ring_touched)
+
+            last_code = 0
+            for scan_pass in range(1, 6):
+                image_obtained = False
+                packet_errors = 0
+                for image_pass in range(15):
+                    last_code = cls._sensor.get_image()
+                    if last_code == cls._code("OK"):
+                        image_obtained = True
+                        break
+                    if last_code == cls._code("PACKETRECIEVEERR"):
+                        packet_errors += 1
+                        if packet_errors >= 3:
+                            cls.last_error = "Kommunikationsfehler beim Lesen des Sensors."
+                            return FingerMatch(
+                                ScanResult.error, returnCode=last_code
+                            )
+                    elif last_code != cls._code("NOFINGER"):
+                        cls.last_error = f"Bildaufnahme fehlgeschlagen (Code {last_code})."
+                        return FingerMatch(ScanResult.error, returnCode=last_code)
+                    if not ring_touched:
+                        cls.updateTouchState(False)
+                        result = (
+                            ScanResult.noMatchFound
+                            if cls.ignoreTouchRing and scan_pass > 1
+                            else ScanResult.noFinger
+                        )
+                        return FingerMatch(result, returnCode=last_code)
+                    time.sleep(0.05)
+
+                if not image_obtained:
+                    cls.updateTouchState(True)
+                    return FingerMatch(
+                        ScanResult.noMatchFound, returnCode=last_code
+                    )
+
+                last_code = cls._sensor.image_2_tz(1)
+                if last_code != cls._code("OK"):
+                    if last_code == cls._code("IMAGEMESS"):
+                        cls.last_error = "Fingerabdruckbild ist zu unscharf."
+                    else:
+                        cls.last_error = (
+                            f"Merkmalsextraktion fehlgeschlagen (Code {last_code})."
+                        )
+                    return FingerMatch(ScanResult.error, returnCode=last_code)
+
+                cls.updateTouchState(True)
+                last_code = cls._sensor.finger_search()
+                if last_code == cls._code("OK"):
+                    finger_id = int(cls._sensor.finger_id)
+                    confidence = int(cls._sensor.confidence)
+                    entry = cls._entry_for_id(finger_id)
+                    name = entry["Name"] if entry else f"Finger {finger_id}"
+                    cls._mark_used(finger_id)
+                    cls._set_led_profile("success")
+                    return FingerMatch(
+                        ScanResult.matchFound,
+                        matchId=finger_id,
+                        matchName=name,
+                        matchConfidence=confidence,
+                        returnCode=last_code,
+                    )
+                if last_code != cls._code("NOTFOUND"):
+                    cls.last_error = f"Suche fehlgeschlagen (Code {last_code})."
+                    return FingerMatch(ScanResult.error, returnCode=last_code)
+                if scan_pass < 5:
+                    time.sleep(0.08)
+
+            return FingerMatch(ScanResult.noMatchFound, returnCode=last_code)
+
+    @classmethod
+    def _wait_for_image(cls, timeout: float) -> int:
+        deadline = time.monotonic() + timeout
+        packet_errors = 0
+        while time.monotonic() < deadline:
+            result = cls._sensor.get_image()
+            if result == cls._code("OK"):
+                return result
+            if result == cls._code("PACKETRECIEVEERR"):
+                packet_errors += 1
+                if packet_errors >= 3:
+                    return result
+            elif result != cls._code("NOFINGER"):
+                return result
+            time.sleep(0.1)
+        return cls._code("NOFINGER")
+
+    @classmethod
+    def _wait_for_removal(cls, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            result = cls._sensor.get_image()
+            if result == cls._code("NOFINGER"):
+                return True
+            if result not in (cls._code("OK"), cls._code("PACKETRECIEVEERR")):
+                return False
+            time.sleep(0.1)
         return False
 
-    def setLedRingError():
-        finger.set_led(FINGERPRINT_LED_RED, FINGERPRINT_LED_ON, 0, 0)
-        
-    def setLedRingScan():
-        finger.set_led(FINGERPRINT_LED_BLUE, FINGERPRINT_LED_FLASHING, 30, 0)
-
-    def setLedRingWifiConfig(self):
-        finger.set_led(FINGERPRINT_LED_RED, FINGERPRINT_LED_BREATHING, 250)
-
-    def setLedRingReady():
-        if not FingerprintManager.ignoreTouchRing:
-            finger.set_led(FINGERPRINT_LED_BLUE, FINGERPRINT_LED_BREATHING, 250)
-        else:
-            finger.set_led(FINGERPRINT_LED_BLUE, FINGERPRINT_LED_ON, 0) # just an indicator for me to see if touch ring is active or not
-            
-    def deleteAll(self):
-        if finger.emptyDatabase() == "FINGERPRINT_OK":
-            rc = UpdateJson.deleteAll()
-            for i in range(200):
-                FingerprintManager.fingerList[i] = String("@empty")
-            return rc
-        else:
+    @classmethod
+    def enrollFinger(cls, index, name) -> bool:
+        if not cls.connected:
+            cls.last_error = "Fingerprint-Sensor ist nicht verbunden."
+            cls._notify(cls.last_error)
             return False
-        
-    def getPairingCode():
 
+        requested_slot = None
+        if index is not None and str(index).strip():
+            try:
+                requested_slot = int(index)
+            except (TypeError, ValueError):
+                cls.last_error = "Ungültiger Speicherplatz."
+                cls._notify(cls.last_error)
+                return False
+            if not 1 <= requested_slot <= 200:
+                cls.last_error = "Der Speicherplatz muss zwischen 1 und 200 liegen."
+                cls._notify(cls.last_error)
+                return False
+
+        with cls._lock:
+            slot = requested_slot
+            if slot is None:
+                result = cls._sensor.read_templates()
+                if result != cls._code("OK"):
+                    cls.last_error = "Belegte Speicherplätze konnten nicht gelesen werden."
+                    cls._notify(cls.last_error)
+                    return False
+                occupied = {int(item) for item in cls._sensor.templates}
+                slot = next((candidate for candidate in range(1, 201) if candidate not in occupied), None)
+                if slot is None:
+                    cls.last_error = "Der Fingerabdruckspeicher ist voll."
+                    cls._notify(cls.last_error)
+                    return False
+
+            display_name = str(name or f"Finger {slot}").strip()[:80] or f"Finger {slot}"
+            cls.setLedRingScan()
+            try:
+                for buffer_id in (1, 2):
+                    cls._notify(
+                        "Finger auflegen."
+                        if buffer_id == 1
+                        else "Denselben Finger erneut auflegen."
+                    )
+                    result = cls._wait_for_image(60)
+                    if result != cls._code("OK"):
+                        cls.last_error = (
+                            "Zeitüberschreitung beim Auflegen."
+                            if result == cls._code("NOFINGER")
+                            else f"Bildaufnahme fehlgeschlagen (Code {result})."
+                        )
+                        cls._notify(cls.last_error)
+                        return False
+
+                    result = cls._sensor.image_2_tz(buffer_id)
+                    if result != cls._code("OK"):
+                        cls.last_error = (
+                            "Fingerabdruck nicht klar genug; bitte erneut versuchen."
+                        )
+                        cls._notify(cls.last_error)
+                        return False
+
+                    if buffer_id == 1:
+                        cls._notify("Finger vollständig entfernen.")
+                        if not cls._wait_for_removal(20):
+                            cls.last_error = (
+                                "Finger wurde nicht rechtzeitig vom Sensor entfernt."
+                            )
+                            cls._notify(cls.last_error)
+                            return False
+                        time.sleep(0.3)
+
+                result = cls._sensor.create_model()
+                if result != cls._code("OK"):
+                    cls.last_error = (
+                        "Die beiden Aufnahmen stimmen nicht überein."
+                        if result == cls._code("ENROLLMISMATCH")
+                        else f"Template-Erstellung fehlgeschlagen (Code {result})."
+                    )
+                    cls._notify(cls.last_error)
+                    return False
+
+                result = cls._sensor.store_model(slot)
+                if result != cls._code("OK"):
+                    cls.last_error = f"Speichern im Sensor fehlgeschlagen (Code {result})."
+                    cls._notify(cls.last_error)
+                    return False
+
+                cls._sensor.read_templates()
+                if slot not in {int(item) for item in cls._sensor.templates}:
+                    cls.last_error = (
+                        "Der Sensor hat das gespeicherte Template nicht bestätigt."
+                    )
+                    cls._notify(cls.last_error)
+                    return False
+
+                now = time.time()
+                existing = cls._entry_for_id(slot)
+                if existing:
+                    existing.update(Name=display_name, Saved=now)
+                else:
+                    cls.fingerList.append(
+                        {
+                            "ID": slot,
+                            "Name": display_name,
+                            "Saved": now,
+                            "LastUsed": 0,
+                        }
+                    )
+                cls._store.save(cls.fingerList)
+                cls.fingerList.sort(key=lambda item: item["ID"])
+                cls.last_error = ""
+                cls._notify(
+                    f"Fingerabdruck '{display_name}' wurde in Slot {slot} gespeichert."
+                )
+                return True
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                cls.last_error = f"Metadaten konnten nicht gespeichert werden: {exc}"
+                cls._notify(cls.last_error)
+                return False
+            finally:
+                cls.lastTouchState = True
+                cls.setLedRingReady()
+
+    @classmethod
+    def _mark_used(cls, finger_id: int) -> None:
+        entry = cls._entry_for_id(finger_id)
+        if not entry:
+            return
+        entry["LastUsed"] = time.time()
+        try:
+            cls._store.save(cls.fingerList)
+        except OSError as exc:
+            cls._notify(f"Letzte Verwendung konnte nicht gespeichert werden: {exc}")
+
+    @classmethod
+    def deleteFinger(cls, index) -> bool:
+        try:
+            slot = int(index)
+        except (TypeError, ValueError):
+            return False
+        if not 1 <= slot <= 200 or not cls.connected:
+            return False
+        with cls._lock:
+            result = cls._sensor.delete_model(slot)
+            if result != cls._code("OK"):
+                cls._notify(
+                    f"Löschen von Slot {slot} fehlgeschlagen (Code {result})."
+                )
+                return False
+            cls.fingerList = [
+                item for item in cls.fingerList if int(item["ID"]) != slot
+            ]
+            cls._store.save(cls.fingerList)
+            cls._notify(f"Fingerabdruck in Slot {slot} wurde gelöscht.")
+            return True
+
+    @classmethod
+    def renameFinger(cls, index: int, newName: str) -> bool:
+        try:
+            slot = int(index)
+        except (TypeError, ValueError):
+            return False
+        name = str(newName or "").strip()[:80]
+        if not name:
+            return False
+        with cls._lock:
+            entry = cls._entry_for_id(slot)
+            if not entry:
+                return False
+            entry["Name"] = name
+            cls._store.save(cls.fingerList)
+            cls._notify(f"Slot {slot} wurde in '{name}' umbenannt.")
+            return True
+
+    @classmethod
+    def getFingerListAsHtmlOptionList(cls) -> str:
+        options = []
+        ordered = sorted(
+            cls.fingerList,
+            key=lambda item: (str(item["Name"]).casefold(), int(item["ID"])),
+        )
+        for position, item in enumerate(ordered):
+            selected = " selected" if position == 0 else ""
+            finger_id = int(item["ID"])
+            name = escape(str(item["Name"]), quote=True)
+            options.append(f'<option value="{finger_id}"{selected}>{name}</option>')
+        return "".join(options)
+
+    @classmethod
+    def setIgnoreTouchRing(cls, state) -> None:
+        value = bool(state)
+        if cls.ignoreTouchRing != value:
+            cls.ignoreTouchRing = value
+            cls._notify(
+                "Kapazitiver Ring wird ignoriert."
+                if value
+                else "Kapazitiver Ring ist aktiv."
+            )
+
+    @classmethod
+    def setLedRingError(cls) -> None:
+        cls._set_led_profile("error")
+
+    @classmethod
+    def setLedRingScan(cls) -> None:
+        cls._set_led_profile("scan")
+
+    @classmethod
+    def setLedRingWifiConfig(cls) -> None:
+        if cls._sensor:
+            cls._sensor.set_led(
+                FINGERPRINT_LED_RED,
+                FINGERPRINT_LED_BREATHING,
+                250,
+            )
+
+    @classmethod
+    def setLedRingReady(cls) -> None:
+        if not cls._sensor:
+            return
+        if cls.ignoreTouchRing:
+            color, _pattern, _speed, cycles = cls._led_profiles["ready"]
+            cls._sensor.set_led(color, FINGERPRINT_LED_ON, 0, cycles)
+        else:
+            cls._set_led_profile("ready")
+
+    @classmethod
+    def deleteAll(cls) -> bool:
+        if not cls.connected:
+            return False
+        with cls._lock:
+            result = cls._sensor.empty_library()
+            if result != cls._code("OK"):
+                return False
+            cls.fingerList = []
+            cls._store.save(cls.fingerList)
+            cls._notify("Alle Fingerabdrücke wurden gelöscht.")
+            return True
+
+    @classmethod
+    def getPairingCode(cls) -> str:
         return ""
+
+    @classmethod
+    def setPairingCode(cls, _code: str) -> bool:
+        return False

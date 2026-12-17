@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import json
+import argparse
+import signal
+from array import array
+import math
+import subprocess
+from pathlib import Path
+import shutil
+import struct
+import sys
+
+
+CONFIG_PATH = Path(__file__).resolve().with_name("config.json")
+
+
+class HighPassFilter:
+    """Small stateful DC/subsonic blocker for the live microphone stream."""
+
+    def __init__(self, sample_rate: int = 48000, cutoff_hz: float = 100.0):
+        time_constant = 1.0 / (2.0 * math.pi * cutoff_hz)
+        sample_period = 1.0 / sample_rate
+        self.alpha = time_constant / (time_constant + sample_period)
+        self.previous_input = 0
+        self.previous_output = 0.0
+        self.initialized = False
+
+    def process(self, samples: array) -> array:
+        filtered = array("h")
+        previous_input = self.previous_input
+        previous_output = self.previous_output
+        alpha = self.alpha
+        for sample in samples:
+            if not self.initialized:
+                # Prime the DC blocker from the real input level. Starting at
+                # zero turns the microphone's DC offset into a false full-scale
+                # transient after high digital gain.
+                previous_input = sample
+                previous_output = 0.0
+                self.initialized = True
+                filtered.append(0)
+                continue
+            value = alpha * (previous_output + sample - previous_input)
+            previous_input = sample
+            previous_output = value
+            filtered.append(max(-32768, min(32767, round(value))))
+        self.previous_input = previous_input
+        self.previous_output = previous_output
+        return filtered
+
+
+def apply_gain(samples: array, gain_percent: int) -> array:
+    if gain_percent == 100:
+        return samples
+    gain = max(0, min(4000, gain_percent)) / 100.0
+    return array(
+        "h", (max(-32768, min(32767, round(value * gain))) for value in samples)
+    )
+
+
+def capture_configuration() -> tuple[str, int, int, bool, int]:
+    try:
+        settings = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        settings = {}
+    device = str(settings.get("Audio Capture Device") or "plughw:1,0")
+    try:
+        channel = max(1, min(2, int(settings.get("Audio Capture Channel", 1))))
+    except (TypeError, ValueError):
+        channel = 1
+    try:
+        gain = max(0, min(4000, int(settings.get("Microphone Gain Percent", 100))))
+    except (TypeError, ValueError):
+        gain = 100
+    high_pass_enabled = str(settings.get("Microphone High Pass Enabled", True)).strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    try:
+        cutoff_hz = max(20, min(500, int(settings.get("Microphone High Pass Cutoff Hz", 100))))
+    except (TypeError, ValueError):
+        cutoff_hz = 100
+    return device, channel, gain, high_pass_enabled, cutoff_hz
+
+
+def encoder_command(output_url: str) -> list[str]:
+    return [
+        "/usr/bin/ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-analyzeduration", "0", "-probesize", "32",
+        "-f", "s16le", "-ar", "48000", "-ac", "1", "-i", "pipe:0",
+        "-af", "volume=2,alimiter=limit=0.95:level=0:latency=1",
+        "-c:a", "libopus", "-application", "lowdelay", "-frame_duration", "20",
+        "-ar", "48000", "-ac", "2", "-flush_packets", "1", "-muxdelay", "0",
+        "-rtsp_transport", "tcp", "-f", "rtsp", output_url,
+    ]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rtsp-output", default="")
+    args = parser.parse_args()
+    def stop(_signal, _frame):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)
+    capture_device, capture_channel, gain_percent, high_pass_enabled, cutoff_hz = capture_configuration()
+    recorder = shutil.which("arecord")
+    if not recorder:
+        print("arecord is required for microphone capture", file=sys.stderr)
+        raise SystemExit(127)
+    encoder = subprocess.Popen(encoder_command(args.rtsp_output), stdin=subprocess.PIPE, bufsize=0) if args.rtsp_output else None
+    capture = subprocess.Popen(
+        [
+            recorder, "-q", "-D", capture_device,
+            "-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "2", "-",
+        ],
+        stdout=subprocess.PIPE,
+    )
+    output = encoder.stdin if encoder is not None else sys.stdout.buffer
+    if encoder is None:
+        output.write(struct.pack(
+            "<4sI4s4sIHHIIHH4sI",
+            b"RIFF", 0xFFFFFFFF, b"WAVE", b"fmt ", 16,
+            1, 1, 48000, 96000, 2, 16, b"data", 0xFFFFFFFF,
+        ))
+        output.flush()
+    pending = b""
+    high_pass = HighPassFilter(cutoff_hz=cutoff_hz) if high_pass_enabled else None
+    try:
+        assert capture.stdout is not None
+        while incoming := capture.stdout.read(3840):
+            chunk = pending + incoming
+            complete = len(chunk) - (len(chunk) % 4)
+            pending = chunk[complete:]
+            if not complete:
+                continue
+            stereo = array("h")
+            stereo.frombytes(chunk[:complete])
+            if sys.byteorder != "little":
+                stereo.byteswap()
+            mono = array("h", stereo[capture_channel - 1::2])
+            if high_pass is not None:
+                mono = high_pass.process(mono)
+            mono = apply_gain(mono, gain_percent)
+            if sys.byteorder != "little":
+                mono.byteswap()
+            output.write(mono.tobytes())
+            output.flush()
+    except BrokenPipeError:
+        pass
+    finally:
+        if capture.stdout is not None:
+            capture.stdout.close()
+        if capture.poll() is None:
+            capture.terminate()
+        try:
+            capture.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            capture.kill()
+            capture.wait()
+        if encoder is not None:
+            try:
+                output.close()
+            except BrokenPipeError:
+                pass
+            if encoder.poll() is None:
+                encoder.terminate()
+            try:
+                encoder.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                encoder.kill()
+                encoder.wait()
+
+
+if __name__ == "__main__":
+    main()
