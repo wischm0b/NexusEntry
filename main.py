@@ -34,7 +34,7 @@ from diagnostic_console import DiagnosticConsole
 from web_auth import AuthManager
 from jarvis_identity import JarvisIdentity, BRIDGE_HEADER, BRIDGE_PREFIX
 from media_camera import cached_mode
-from media_microphone import HighPassFilter, apply_gain
+from media_microphone import HighPassFilter, apply_gain, park_encoder
 from media_warmup import RtspWarmup
 from SettingsManager import SettingsManager
 from visitor_recognition import VisitorRecognitionService
@@ -3595,6 +3595,15 @@ class Application:
         )
         self.httpd = None
         self.gpio = gpio
+        # A parked ffmpeg (no microphone open) saves its 1.3-2.5 s start-up
+        # when a call needs the microphone; see media_microphone.park_encoder.
+        self._microphone_park_stop = threading.Event()
+        self._microphone_park = threading.Thread(
+            target=park_encoder,
+            args=(self._microphone_park_stop, lambda message: self.status.add(message, "warn")),
+            daemon=True,
+            name="microphone-park",
+        )
 
     @staticmethod
     def _port_open(port: int) -> bool:
@@ -3774,10 +3783,12 @@ class Application:
         self.httpd.monitor = ServiceMonitor(self.mqtt, self.status)
         self.httpd.call = self.call
         self.controller.fingerprint_health.start()
+        self._microphone_park.start()
         self.status.add(f"Weboberfläche läuft auf Port {HTTP_PORT}.", "ok")
         self.httpd.serve_forever(poll_interval=0.5)
 
     def stop(self):
+        self._microphone_park_stop.set()
         self.controller.fingerprint_health.stop()
         self.controller.cleanup_microphone_test()
         self.call.end("shutdown")

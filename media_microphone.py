@@ -109,6 +109,19 @@ def encoder_command(output_url: str, channel: int = 1, gain_percent: int = 100,
     own ALSA input busy-polls on this Pi, so arecord keeps doing the capture.
     Filters run in float, so the gain no longer hard-clips before the limiter.
     """
+    return [
+        "/usr/bin/ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-fflags", "nobuffer", "-analyzeduration", "0", "-probesize", "32",
+        "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
+        "-af", audio_filter(channel, gain_percent, high_pass_enabled, cutoff_hz),
+        "-c:a", "libopus", "-application", "lowdelay", "-frame_duration", "20",
+        "-ar", "48000", "-ac", "2", "-flush_packets", "1", "-muxdelay", "0",
+        "-rtsp_transport", "tcp", "-f", "rtsp", output_url,
+    ]
+
+
+def audio_filter(channel: int = 1, gain_percent: int = 100,
+                 high_pass_enabled: bool = True, cutoff_hz: int = 100) -> str:
     filters = [f"pan=mono|c0=c{max(1, min(2, int(channel))) - 1}"]
     if high_pass_enabled:
         filters.append(f"highpass=f={max(20, min(500, int(cutoff_hz)))}:poles=1")
@@ -116,15 +129,202 @@ def encoder_command(output_url: str, channel: int = 1, gain_percent: int = 100,
     if gain != 100:
         filters.append(f"volume={gain / 100:g}")
     filters.append("volume=2,alimiter=limit=0.95:level=0:latency=1")
+    return ",".join(filters)
+
+
+# --- Parked encoder ---------------------------------------------------------
+# Starting ffmpeg takes 1.3 to 2.5 s on the Pi Zero 2 W (it links 228
+# libraries), more under ring-time load. NexusEntry therefore keeps one ffmpeg
+# parked: it blocks opening PARK_FIFO and holds no microphone. A call opens the
+# FIFO, starts arecord into it, and relays the encoder's RTP packets to go2rtc.
+# Each parked encoder serves one call and exits at EOF; the service replaces it.
+PARK_DIR = Path("/run/nexusentry")
+PARK_FIFO = PARK_DIR / "microphone.fifo"
+PARK_FILTER = PARK_DIR / "microphone.filter"
+PARK_LOCK = PARK_DIR / "microphone.lock"
+PARK_RTP_PORT = 18556
+OPUS_PAYLOAD_TYPE = 97
+
+
+def parked_encoder_command(fifo: Path, filter_string: str, port: int = PARK_RTP_PORT) -> list[str]:
     return [
         "/usr/bin/ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
         "-fflags", "nobuffer", "-analyzeduration", "0", "-probesize", "32",
-        "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
-        "-af", ",".join(filters),
+        "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", str(fifo),
+        "-af", filter_string,
         "-c:a", "libopus", "-application", "lowdelay", "-frame_duration", "20",
-        "-ar", "48000", "-ac", "2", "-flush_packets", "1", "-muxdelay", "0",
-        "-rtsp_transport", "tcp", "-f", "rtsp", output_url,
+        "-ar", "48000", "-ac", "2", "-flush_packets", "1",
+        "-payload_type", str(OPUS_PAYLOAD_TYPE), "-f", "rtp",
+        f"rtp://127.0.0.1:{port}?pkt_size=1200",
     ]
+
+
+def announce_sdp() -> bytes:
+    return ("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=NexusEntry microphone\r\n"
+            "c=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+            f"m=audio 0 RTP/AVP {OPUS_PAYLOAD_TYPE}\r\n"
+            f"a=rtpmap:{OPUS_PAYLOAD_TYPE} opus/48000/2\r\n"
+            "a=control:trackID=0\r\n").encode()
+
+
+def _rtsp_request(sock, method: str, url: str, cseq: int, headers: str = "",
+                  body: bytes = b"") -> dict:
+    if body:
+        headers += f"Content-Length: {len(body)}\r\n"
+    sock.sendall(f"{method} {url} RTSP/1.0\r\nCSeq: {cseq}\r\n"
+                 f"User-Agent: nexusentry-microphone\r\n{headers}\r\n".encode() + body)
+    buffer = b""
+    while b"\r\n\r\n" not in buffer:
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise ConnectionError(f"{method}: connection closed")
+        buffer += chunk
+    head, rest = buffer.split(b"\r\n\r\n", 1)
+    lines = head.decode("latin-1").split("\r\n")
+    if " 200 " not in lines[0] + " ":
+        raise ConnectionError(f"{method}: {lines[0]}")
+    fields = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        fields[name.strip().lower()] = value.strip()
+    length = int(fields.get("content-length", "0") or 0)
+    while len(rest) < length:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        rest += chunk
+    return fields
+
+
+def publish_parked(output_url: str, filter_string: str, recorder: str, device: str) -> bool:
+    """Run one call through the parked encoder. False: not available, fall back."""
+    try:
+        import fcntl
+    except ImportError:  # not on Linux
+        return False
+    import socket
+    import urllib.parse
+    try:
+        lock = os.open(PARK_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        return False
+    capture = None
+    udp = control = None
+    fifo = -1
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if PARK_FILTER.read_text(encoding="utf-8") != filter_string:
+                timing("parked encoder has other settings")
+                return False
+            udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            udp.bind(("127.0.0.1", PARK_RTP_PORT))
+            # ENXIO here means no encoder is parked on the FIFO right now.
+            fifo = os.open(PARK_FIFO, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as exc:
+            timing(f"no parked encoder: {exc}")
+            return False
+        os.set_blocking(fifo, True)
+        capture = subprocess.Popen(capture_command(recorder, device), stdout=fifo,
+                                   preexec_fn=_die_with_parent)
+        os.close(fifo)
+        fifo = -1
+        timing("arecord spawned into parked encoder")
+        target = urllib.parse.urlsplit(output_url)
+        control = socket.create_connection((target.hostname or "127.0.0.1", target.port or 554), timeout=10)
+        body = announce_sdp()
+        _rtsp_request(control, "ANNOUNCE", output_url, 1, "Content-Type: application/sdp\r\n", body)
+        fields = _rtsp_request(control, "SETUP", f"{output_url}/trackID=0", 2,
+                               "Transport: RTP/AVP/TCP;unicast;interleaved=0-1;mode=record\r\n")
+        session = fields.get("session", "").split(";", 1)[0]
+        _rtsp_request(control, "RECORD", output_url, 3, f"Session: {session}\r\n")
+        timing("published")
+        control.settimeout(None)
+        udp.settimeout(5)
+        first = True
+        while True:
+            packet = udp.recv(2048)
+            if first:
+                timing("first rtp packet")
+                first = False
+            control.sendall(b"$\x00" + len(packet).to_bytes(2, "big") + packet)
+    except (OSError, ConnectionError) as exc:
+        timing(f"parked call ended: {exc}")
+        return True
+    finally:
+        if fifo >= 0:
+            os.close(fifo)
+        for sock in (udp, control):
+            if sock is not None:
+                sock.close()
+        if capture is not None and capture.poll() is None:
+            capture.terminate()
+            try:
+                capture.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                capture.kill()
+        os.close(lock)
+
+
+def park_encoder(stop_event, status=None) -> None:
+    """Keep one encoder parked on PARK_FIFO until stop_event is set (thread target)."""
+    import fcntl
+    backoff = 1.0
+    process = None
+    try:
+        while not stop_event.is_set():
+            _, channel, gain, high_pass, cutoff = capture_configuration()
+            filter_string = audio_filter(channel, gain, high_pass, cutoff)
+            try:
+                PARK_DIR.mkdir(mode=0o700, exist_ok=True)
+                if not PARK_FIFO.exists():
+                    os.mkfifo(PARK_FIFO, 0o600)
+                inode = PARK_FIFO.stat().st_ino
+                temporary = PARK_FILTER.with_suffix(".tmp")
+                temporary.write_text(filter_string, encoding="utf-8")
+                temporary.replace(PARK_FILTER)
+                process = subprocess.Popen(parked_encoder_command(PARK_FIFO, filter_string),
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+            except OSError as exc:
+                if status is not None:
+                    status(f"Mikrofon-Encoder konnte nicht geparkt werden: {exc}")
+                stop_event.wait(30)
+                continue
+            started = time.monotonic()
+            while process.poll() is None and not stop_event.wait(2):
+                try:
+                    current = audio_filter(*capture_configuration()[1:])
+                    moved = PARK_FIFO.stat().st_ino != inode
+                except OSError:
+                    current, moved = filter_string, True
+                if current == filter_string and not moved:
+                    continue
+                # Settings changed: replace the encoder unless a call uses it.
+                try:
+                    lock = os.open(PARK_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+                except OSError:
+                    continue
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    process.terminate()
+                    process.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                finally:
+                    os.close(lock)
+            if process.poll() is None:
+                continue
+            # A crash right after the start must not become a busy loop.
+            backoff = 1.0 if time.monotonic() - started > 5 else min(60.0, backoff * 2)
+            stop_event.wait(backoff)
+    finally:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
 
 
 def capture_command(recorder: str, device: str) -> list[str]:
@@ -156,6 +356,9 @@ def main() -> None:
         if not recorder:
             print("arecord is required for microphone capture", file=sys.stderr)
             raise SystemExit(127)
+        filter_string = audio_filter(capture_channel, gain_percent, high_pass_enabled, cutoff_hz)
+        if publish_parked(args.rtsp_output, filter_string, recorder, capture_device):
+            return
         capture = subprocess.Popen(capture_command(recorder, capture_device),
                                    stdout=subprocess.PIPE, preexec_fn=_die_with_parent)
         os.dup2(capture.stdout.fileno(), 0)

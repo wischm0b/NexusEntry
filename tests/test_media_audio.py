@@ -178,3 +178,27 @@ class MicrophoneFilterTests(unittest.TestCase):
             apply_gain(array("h", [-1000, 1000]), 3000).tolist(),
             [-30000, 30000],
         )
+
+
+class ParkedEncoderTests(unittest.TestCase):
+    def test_parked_encoder_uses_the_live_filter_and_rtp(self):
+        from media_microphone import (audio_filter, encoder_command, parked_encoder_command,
+                                      announce_sdp, OPUS_PAYLOAD_TYPE)
+        filter_string = audio_filter(1, 4000, True, 100)
+        live = encoder_command("rtsp://x", 1, 4000, True, 100)
+        self.assertEqual(live[live.index("-af") + 1], filter_string)
+        parked = parked_encoder_command(Path("/run/nexusentry/microphone.fifo"), filter_string, 18556)
+        self.assertEqual(parked[parked.index("-i") + 1], str(Path("/run/nexusentry/microphone.fifo")))
+        self.assertEqual(parked[parked.index("-af") + 1], filter_string)
+        self.assertEqual(parked[parked.index("-payload_type") + 1], str(OPUS_PAYLOAD_TYPE))
+        self.assertTrue(parked[-1].startswith("rtp://127.0.0.1:18556"))
+        self.assertIn(f"a=rtpmap:{OPUS_PAYLOAD_TYPE} opus/48000/2".encode(), announce_sdp())
+
+    def test_publish_parked_falls_back_without_parked_encoder(self):
+        import tempfile
+        import media_microphone
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(media_microphone, "PARK_LOCK", Path(directory) / "lock"), \
+                patch.object(media_microphone, "PARK_FILTER", Path(directory) / "filter"), \
+                patch.object(media_microphone, "PARK_FIFO", Path(directory) / "fifo"):
+            self.assertFalse(media_microphone.publish_parked("rtsp://127.0.0.1:1/x", "f", "arecord", "hw"))
