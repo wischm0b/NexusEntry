@@ -8,6 +8,7 @@ import json
 import hashlib
 from pathlib import Path
 import queue
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -20,6 +21,9 @@ import uuid
 
 from camera_diagnostics import probe_camera, snapshot_error
 from preview_frames import PreviewFrames
+
+# Low priority makes the worker slower under load; it no longer delays calls.
+RECOGNITION_TIMEOUT_SECONDS = 60
 
 
 YUNET_MODEL = "face_detection_yunet_2023mar.onnx"
@@ -353,22 +357,25 @@ class VisitorRecognitionService:
             self.model_dir / SFACE_MODEL
         ).is_file():
             raise RuntimeError("YuNet-/SFace-Modell fehlt.")
+        # Runs while a call is being set up. Lowest CPU and idle I/O priority
+        # from the very first instruction (including the OpenCV import), so
+        # microphone start and WebRTC are served first on the small Pi.
+        command = [sys.executable, str(worker), str(image_path), str(self.model_dir)]
+        if shutil.which("ionice"):
+            command = ["ionice", "-c", "3"] + command
+        if shutil.which("nice"):
+            command = ["nice", "-n", "19"] + command
         try:
             completed = subprocess.run(
-                [
-                    sys.executable,
-                    str(worker),
-                    str(image_path),
-                    str(self.model_dir),
-                ],
+                command,
                 capture_output=True,
                 text=True,
-                timeout=35,
+                timeout=RECOGNITION_TIMEOUT_SECONDS,
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError(
-                "Gesichtsauswertung hat das Zeitlimit ?berschritten."
+                "Gesichtsauswertung hat das Zeitlimit überschritten."
             ) from exc
 
         output = completed.stdout.strip().splitlines()

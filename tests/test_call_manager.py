@@ -206,6 +206,9 @@ class CallManagerTests(unittest.TestCase):
             self.assertIn(("call/event", call), manager.mqtt.messages)
             manager.visitors.capture_async.assert_called_once_with("test", call["callId"])
             manager.ring_handler.assert_not_called()
+            time.sleep(0.05)
+            self.assertIsNone(manager.speaker.played_path)
+            self.assertNotIn(("ring", "on"), manager.mqtt.messages)
             self.assertFalse(manager.accepts(call["callId"], "bob"))
             with self.assertRaisesRegex(ValueError, "läuft bereits"):
                 manager.ring("test")

@@ -57,7 +57,15 @@ function connect(kind, output, attempt = 0) {
     let offerSent = false;
     const localCandidates = [];
     const remoteCandidates = [];
-    const watchdog = setTimeout(() => { if (!ready) retry(); }, kind === "video" ? 3500 : 6500);
+    // A busy Pi can need several seconds for ICE/DTLS. Restarting a setup that
+    // is still progressing discards that work, so give the whole setup a
+    // generous budget and only a short one for the first frame once connected.
+    let watchdog = 0;
+    function arm(ms) {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => { if (!ready) retry(); }, ms);
+    }
+    arm(kind === "video" ? 10000 : 12000);
     function close() {
         closed = true;
         clearTimeout(watchdog);
@@ -69,12 +77,13 @@ function connect(kind, output, attempt = 0) {
         if (closed) return;
         close();
         if (kind === "video") videoEpoch++;
-        if (active) setTimeout(() => connect(kind, output, attempt + 1), Math.min(8000, 350 * 2 ** attempt));
+        if (active) setTimeout(() => connect(kind, output, attempt + 1), Math.min(4000, 350 * 2 ** attempt));
     }
     connections.add(close);
     pc.addTransceiver(kind, {direction: "recvonly"});
     pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed") retry();
+        else if (pc.connectionState === "connected" && !ready) arm(kind === "video" ? 4000 : 6000);
     };
     pc.ontrack = ({track}) => {
         const stream = new MediaStream([track]);

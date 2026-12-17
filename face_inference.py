@@ -19,6 +19,9 @@ def main() -> int:
     except OSError:
         pass
 
+    # One thread: the call pipeline needs the remaining cores.
+    cv2.setNumThreads(1)
+
     image_path = Path(sys.argv[1])
     model_dir = Path(sys.argv[2])
     image = cv2.imread(str(image_path))

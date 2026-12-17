@@ -1214,18 +1214,24 @@ class CallManager:
             self._arm_timeout(self.settings.callTimeoutSeconds, 'timeout')
 
             # Ringtone, camera warm-up and signaling start in parallel.
+            # A test call checks the phone path only; it must stay silent at
+            # the door (no local ringtone, no bell relay via ring_handler).
             ringtone_started = threading.Event()
             self._ringtone_cancel = threading.Event()
-            threading.Thread(
-                target=self.speaker.play,
-                args=(BASE_DIR / "klingel.wav", ringtone_started, self._ringtone_cancel),
-                daemon=True,
-            ).start()
+            if not test_call:
+                threading.Thread(
+                    target=self.speaker.play,
+                    args=(BASE_DIR / "klingel.wav", ringtone_started, self._ringtone_cancel),
+                    daemon=True,
+                ).start()
             self._start_prewarm()
             if self.visitors is not None:
                 self.visitors.capture_async(reason, call_id)
             self._publish()
-            self.mqtt.publish("ring", "on")
+            # ioBroker drives the real house chime from NexusEntry/ring. The
+            # phone push depends only on call/event, so a test call skips it.
+            if not test_call:
+                self.mqtt.publish("ring", "on")
             if reason == "button" and self.ring_handler is not None:
                 self.ring_handler()
             self.status_log.add(
@@ -1340,6 +1346,12 @@ class CallManager:
             finished["endReason"] = reason
             if user:
                 finished["user"] = user
+            self.status_log.add(
+                f"Klingelruf beendet ({reason}"
+                + (f", {user}" if user else "")
+                + f", Dauer {int(time.time()) - int(finished.get('createdAt', time.time()))} s).",
+                "ok",
+            )
             for send in (lambda: self.mqtt.publish('call/event', dict(finished)),
                          lambda: self.events.send('call', dict(finished)),
                          lambda: self.mqtt.publish('ring', 'off')):

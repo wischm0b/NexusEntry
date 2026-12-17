@@ -29,7 +29,9 @@ streams:
     - "exec:@@APP_ROOT@@/venv/bin/python -u @@APP_ROOT@@/current/media_camera.py#killsignal=15#killtimeout=5"
     # Direct Opus RTSP avoids the WAV intermediary's byte-based timestamps.
     # Processing and call-only peak-limited gain are owned by this script.
-    - "exec:@@APP_ROOT@@/venv/bin/python -u @@APP_ROOT@@/current/media_microphone.py --rtsp-output {output}#killsignal=15#killtimeout=5"
+    # starttimeout: go2rtc waits 30 s by default for {output} to connect. A
+    # hung microphone start must fail fast so the next player attempt retries.
+    - "exec:@@APP_ROOT@@/venv/bin/python -u @@APP_ROOT@@/current/media_microphone.py --rtsp-output {output}#killsignal=15#killtimeout=5#starttimeout=10"
   doorbell_talk:
     # WebRTC browsers offer PCMU/8000, not raw S16BE/48000. The exec
     # backchannel forwards payloads unchanged; our player performs decoding.
@@ -39,3 +41,8 @@ streams:
     - *talk_slot
     - *talk_slot
     - *talk_slot
+
+# Keep the camera producer running in standby so a call only has to attach a
+# WebRTC consumer (live on the Pi since 2026-12-09, now part of the template).
+preload:
+  doorbell: video
