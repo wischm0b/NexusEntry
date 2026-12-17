@@ -1,9 +1,3 @@
-log:
-  # Diagnostics for slow microphone starts during calls (2026-12-17).
-  exec: debug
-  rtsp: debug
-  streams: debug
-
 app:
   modules: [api, ws, rtsp, webrtc, exec, alsa, ffmpeg, mjpeg]
 

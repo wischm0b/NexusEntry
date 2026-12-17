@@ -65,8 +65,10 @@ class PreviewFrames:
                     '-analyzeduration', '1', '-probesize', '4096',
                     '-threads', '1', '-skip_frame', 'nokey', '-rtsp_transport', 'tcp', '-timeout', '3000000',
                     '-i', f'rtsp://127.0.0.1:8554/{self.stream}?video',
-                    # Keep every other keyframe without the fps filter's look-ahead.
-                    '-an', '-vf', r'select=not(mod(n\,2))', '-fps_mode', 'passthrough',
+                    # Keep every fourth keyframe (about 2 fps) without the fps
+                    # filter's look-ahead, at 640 px: face inference scales to
+                    # 640 anyway. Halves this always-on decoder's CPU (62% -> 34%).
+                    '-an', '-vf', r'select=not(mod(n\,4)),scale=640:-2', '-fps_mode', 'passthrough',
                     '-c:v', 'mjpeg', '-q:v', '5',
                     '-threads', '1', '-f', 'image2pipe', 'pipe:1',
                 ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
