@@ -16,6 +16,10 @@ class AppSettings:
     speakerEnablePin: Optional[int] = 1
     speakerEnableActiveHigh: bool = True
     jarvisUsers: str = ""
+    notifyType: str = "off"
+    notifyUrl: str = ""
+    notifyToken: str = ""
+    notifySnapshot: bool = False
     callTimeoutSeconds: int = 45
     ringCooldownSeconds: int = 5
     cameraIdleSeconds: int = 15
@@ -64,7 +68,7 @@ class AppSettings:
 class SettingsManager:
     appSettings = AppSettings()
     MQTT_SETTING_NAMES = tuple(AppSettings.__dataclass_fields__)
-    MQTT_SECRET_NAMES = {"mqttPassword", "sensorPairingCode"}
+    MQTT_SECRET_NAMES = {"mqttPassword", "sensorPairingCode", "notifyToken"}
 
     @staticmethod
     def _read_json(filename):
@@ -136,6 +140,7 @@ class SettingsManager:
             "faceRecognitionEnabled",
             "microphoneHighPassEnabled",
             "ringtoneRepeatEnabled",
+            "notifySnapshot",
         }
         for name, value in patch.items():
             if name in cls.MQTT_SECRET_NAMES and value == "********":
@@ -155,6 +160,16 @@ class SettingsManager:
                 updates[name] = cls._as_int(value, current.callTimeoutSeconds, 10, 180)
             elif name == "ringCooldownSeconds":
                 updates[name] = cls._as_int(value, current.ringCooldownSeconds, 0, 300)
+            elif name == "notifyType":
+                text = str(value or "off").strip().lower()
+                if text not in {"off", "ntfy", "webhook"}:
+                    raise ValueError("Ungültige Benachrichtigungsart")
+                updates[name] = text
+            elif name == "notifyUrl":
+                text = str(value or "").strip()
+                if text and not text.startswith(("http://", "https://")):
+                    raise ValueError("Die Benachrichtigungsadresse muss mit http:// oder https:// beginnen.")
+                updates[name] = text
             elif name == "relayAction":
                 text = str(value).strip().lower()
                 if text not in {"door", "bell", "mqtt", "disabled"}:
@@ -246,6 +261,10 @@ class SettingsManager:
             speakerEnablePin=cls._fixed_pin(sensor.get("Speaker Enable Pin"), defaults.speakerEnablePin),
             speakerEnableActiveHigh=cls._as_bool(sensor.get("Speaker Enable Active High", defaults.speakerEnableActiveHigh)),
             jarvisUsers=str(sensor.get("Jarvis Users", defaults.jarvisUsers) or ""),
+            notifyType=str(sensor.get("Notify Type", defaults.notifyType)) if sensor.get("Notify Type", defaults.notifyType) in {"off", "ntfy", "webhook"} else defaults.notifyType,
+            notifyUrl=str(sensor.get("Notify URL", defaults.notifyUrl) or "").strip(),
+            notifyToken=str(sensor.get("Notify Token", defaults.notifyToken) or ""),
+            notifySnapshot=cls._as_bool(sensor.get("Notify Snapshot", defaults.notifySnapshot)),
             callTimeoutSeconds=cls._as_int(sensor.get("Call Timeout Seconds"), defaults.callTimeoutSeconds, 10, 180),
             ringCooldownSeconds=cls._as_int(sensor.get("Ring Cooldown Seconds"), defaults.ringCooldownSeconds, 0, 300),
             cameraIdleSeconds=cls._as_int(sensor.get("Camera Idle Seconds"), defaults.cameraIdleSeconds, 0, 300),
@@ -320,6 +339,10 @@ class SettingsManager:
             "Speaker Enable Pin": settings.speakerEnablePin,
             "Speaker Enable Active High": settings.speakerEnableActiveHigh,
             "Jarvis Users": settings.jarvisUsers,
+            "Notify Type": settings.notifyType,
+            "Notify URL": settings.notifyUrl,
+            "Notify Token": settings.notifyToken,
+            "Notify Snapshot": settings.notifySnapshot,
             "Call Timeout Seconds": settings.callTimeoutSeconds,
             "Ring Cooldown Seconds": settings.ringCooldownSeconds,
             "Camera Idle Seconds": settings.cameraIdleSeconds,

@@ -36,6 +36,7 @@ from jarvis_identity import JarvisIdentity, BRIDGE_HEADER, BRIDGE_PREFIX
 from media_camera import cached_mode
 from media_microphone import HighPassFilter, apply_gain, park_encoder
 from media_warmup import RtspWarmup
+from notify import NOTIFY_SETTING_NAMES, RingNotifier, valid_notify_url
 from SettingsManager import SettingsManager
 from visitor_recognition import VisitorRecognitionService
 from paho.mqtt import client as mqtt_client
@@ -1005,8 +1006,10 @@ class CallManager:
         status,
         ir_leds=None,
         visitors=None,
+        notifier=None,
     ):
         self.settings = settings
+        self.notifier = notifier
         self.mqtt = mqtt
         self.speaker = speaker
         self.events = events
@@ -1123,6 +1126,9 @@ class CallManager:
             # retains its original recipient list and authorization boundary.
             self.settings = replace(self.settings, jarvisUsers=jarvis_users)
 
+    def _notifier_configured(self) -> bool:
+        return self.notifier is not None and self.notifier.configured
+
     def configure_ring_cooldown(self, seconds):
         with self._lock:
             self.settings = replace(self.settings, ringCooldownSeconds=seconds)
@@ -1159,8 +1165,8 @@ class CallManager:
             if test_call:
                 if self._active:
                     raise ValueError("Ein Klingelruf läuft bereits.")
-                if not targets:
-                    raise ValueError("Speichere zuerst mindestens einen Jarvis-Empfänger.")
+                if not targets and not self._notifier_configured():
+                    raise ValueError("Speichere zuerst mindestens einen Jarvis-Empfänger oder eine Benachrichtigung.")
                 targets = targets[:1]
             now = time.monotonic()
             if self._last_ring is not None and now - self._last_ring < self.settings.ringCooldownSeconds:
@@ -1214,6 +1220,8 @@ class CallManager:
             if self.visitors is not None:
                 self.visitors.capture_async(reason, call_id)
             self._publish()
+            if self._notifier_configured():
+                self.notifier.send_async(self._active, test=test_call)
             # ioBroker drives the real house chime from NexusEntry/ring. The
             # phone push depends only on call/event, so a test call skips it.
             if not test_call:
@@ -1225,9 +1233,13 @@ class CallManager:
                 + (
                     f" für {', '.join(targets)}."
                     if targets
-                    else "; noch keine Jarvis-Nutzer konfiguriert."
+                    else (
+                        "; Benachrichtigung ohne Jarvis-Nutzer."
+                        if self._notifier_configured()
+                        else "; noch keine Jarvis-Nutzer oder Benachrichtigung konfiguriert."
+                    )
                 ),
-                "ok" if targets else "warn",
+                "ok" if targets or self._notifier_configured() else "warn",
             )
             return dict(self._active)
 
@@ -2444,6 +2456,8 @@ class DoorbellController:
 
         SettingsManager.saveAppSettings(updated)
         self.settings.jarvisUsers = updated.jarvisUsers
+        for name in NOTIFY_SETTING_NAMES:
+            setattr(self.settings, name, getattr(updated, name))
         self.call.configure_recipients(updated.jarvisUsers)
         self.call.configure_ring_cooldown(updated.ringCooldownSeconds)
         if "speakerVolumePercent" in changed:
@@ -3064,6 +3078,18 @@ class DoorbellHTTPHandler(server.BaseHTTPRequestHandler):
                 ),
                 mqttRootTopic=self._first(params, "mqtt_rootTopic").strip(),
                 jarvisUsers=self._first(params, "jarvis_users").strip(),
+                notifyType=self._choice(params, "notify_type", {"off", "ntfy", "webhook"}, current.notifyType),
+                notifyUrl=(
+                    self._first(params, "notify_url").strip()
+                    if valid_notify_url(self._first(params, "notify_url").strip())
+                    else ""
+                ),
+                notifyToken=(
+                    current.notifyToken
+                    if self._first(params, "notify_token") == "********"
+                    else self._first(params, "notify_token").strip()
+                ),
+                notifySnapshot=(self._first(params, "notify_snapshot") == "on"),
                 publicBaseUrl=self._first(params, "public_base_url").strip().rstrip("/"),
                 mediaBaseUrl=self._first(params, "media_base_url").strip().rstrip("/"),
                 mediaStreamName=self._first(params, "media_stream_name", "doorbell").strip() or "doorbell",
@@ -3190,6 +3216,8 @@ class DoorbellHTTPHandler(server.BaseHTTPRequestHandler):
             )
             SettingsManager.saveAppSettings(updated)
             self.app.controller.settings.jarvisUsers = updated.jarvisUsers
+            for name in NOTIFY_SETTING_NAMES:
+                setattr(self.app.controller.settings, name, getattr(updated, name))
             self.app.call.configure_recipients(updated.jarvisUsers)
             self.app.call.configure_ring_cooldown(updated.ringCooldownSeconds)
             self.app.controller.publish_settings_state(updated)
@@ -3251,6 +3279,10 @@ class DoorbellHTTPHandler(server.BaseHTTPRequestHandler):
             "MQTT_PASSWORD": "********",
             "MQTT_ROOTTOPIC": escape(settings.mqttRootTopic, quote=True),
             "JARVIS_USERS": escape(settings.jarvisUsers, quote=True),
+            "NOTIFY_TYPE": escape(settings.notifyType, quote=True),
+            "NOTIFY_URL": escape(settings.notifyUrl, quote=True),
+            "NOTIFY_TOKEN": "********" if settings.notifyToken else "",
+            "NOTIFY_SNAPSHOT": "checked" if settings.notifySnapshot else "",
             "PUBLIC_BASE_URL": escape(settings.publicBaseUrl, quote=True),
             "MEDIA_BASE_URL": escape(settings.mediaBaseUrl, quote=True),
             "MEDIA_STREAM_NAME": escape(settings.mediaStreamName, quote=True),
@@ -3295,6 +3327,8 @@ class DoorbellHTTPHandler(server.BaseHTTPRequestHandler):
             "FINGERPRINT_LED_ERROR_COLOR": escape(settings.fingerprintLedErrorColor, quote=True),
             "FINGERPRINT_LED_ERROR_PATTERN": escape(settings.fingerprintLedErrorPattern, quote=True),
             "WEBRTC_VIEW_URL": escape(self.app.call._webrtc_url(microphone=False), quote=True),
+            "WEBRTC_CALL_URL": escape(self.app.call._webrtc_url(microphone=True), quote=True),
+            "WEBRTC_TALK_URL": escape(self.app.call._talk_url(), quote=True),
             "CALL_TIMEOUT": str(settings.callTimeoutSeconds),
             "RING_COOLDOWN": str(settings.ringCooldownSeconds),
             "CAMERA_IDLE": str(settings.cameraIdleSeconds),
@@ -3574,6 +3608,7 @@ class Application:
             self.mqtt,
             base_dir=BASE_DIR,
         )
+        self.notifier = RingNotifier(self.settings, self.status, self.visitors.live_preview)
         self.call = CallManager(
             self.settings,
             self.mqtt,
@@ -3582,6 +3617,7 @@ class Application:
             self.status,
             self.ir_leds,
             self.visitors,
+            self.notifier,
         )
         self.controller = DoorbellController(
             gpio,

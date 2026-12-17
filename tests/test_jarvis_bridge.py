@@ -30,6 +30,7 @@ class BridgeTests(unittest.TestCase):
         self.app.call._media_base_url.return_value = 'https://192.0.2.10:8443'
         self.app.call._base_url.return_value = 'https://192.0.2.10'
         self.app.call._webrtc_url.return_value = 'https://192.0.2.10:8443/webrtc.html?src=doorbell&media=video'
+        self.app.call._talk_url.return_value = 'https://192.0.2.10:8443/webrtc.html?src=doorbell_talk&media=microphone'
         self.app.call.snapshot.return_value = {'state': 'answered', 'previewUrl': 'https://192.0.2.10/api/call-preview?callId=test',
                                                'mediaUrl': 'https://192.0.2.10:8443/webrtc.html?src=doorbell'}
         self.app.status.latest.return_value = {'message': 'Private diagnostic'}

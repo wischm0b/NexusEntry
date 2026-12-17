@@ -51,7 +51,13 @@
             <h2>Livebild ist aus</h2>
             <p>Starte es nur bei Bedarf. go2rtc aktiviert Kamera und Mikrofon erst für eine aktive WebRTC-Verbindung.</p>
           </div>
-          <iframe id="video-stream" title="Livebild der Türkamera" data-src="%WEBRTC_VIEW_URL%" allow="autoplay" hidden></iframe>
+          <iframe id="video-stream" title="Livebild der Türkamera" data-src="%WEBRTC_VIEW_URL%" data-call-src="%WEBRTC_CALL_URL%" allow="autoplay" hidden></iframe>
+          <iframe id="talk-stream" title="Gegensprechen" data-src="%WEBRTC_TALK_URL%" allow="microphone; autoplay" hidden></iframe>
+        </div>
+        <div id="call-actions" class="actions" style="margin-top:14px" hidden>
+          <button id="call-answer" class="primary" type="button">Annehmen</button>
+          <button id="call-talk" type="button" hidden>Sprechen</button>
+          <button id="call-hangup" class="danger" type="button">Ablehnen</button>
         </div>
         <div class="actions" style="margin-top:14px">
           <button id="start-video" class="primary" type="button">Livebild starten</button>
@@ -64,11 +70,11 @@
 
       <section>
         <h3>Rufsignalisierung</h3>
-        <h2>Jarvis-Anbindung</h2>
+        <h2>Benachrichtigung</h2>
         <p class="help">
           Beim Klingeln werden Call-ID, Zielnutzer, Status und der direkte
-          WebRTC-Endpunkt per MQTT veröffentlicht. Annahme, Ablehnen und Türöffnen
-          können über das Call-Command-Topic zurückgesendet werden.
+          WebRTC-Endpunkt per MQTT veröffentlicht. Ohne Jarvis-Nutzer kann ntfy
+          oder ein Webhook benachrichtigen; angenommen wird dann hier auf dieser Seite.
         </p>
       </section>
 
@@ -76,8 +82,8 @@
         <h3>Medienkanal</h3>
         <h2>Gegensprechen</h2>
         <p class="help">
-          Bild und Ton laufen nach der Annahme direkt zwischen Jarvis-App und
-          go2rtc auf dem Pi. Der ioBroker-Adapter transportiert ausschließlich
+          Bild und Ton laufen nach der Annahme direkt zwischen Jarvis-App oder
+          diesem Browser und go2rtc auf dem Pi. Der ioBroker-Adapter transportiert ausschließlich
           Signalisierung und Aktionen, nicht die Mediendaten.
         </p>
       </section>

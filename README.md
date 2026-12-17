@@ -2,7 +2,8 @@
 
 MQTT-enabled video doorbell for a Raspberry Pi with an R503 fingerprint sensor.
 It rings, streams video and two-way audio over WebRTC, opens the door on a known
-fingerprint and integrates with ioBroker and the Jarvis app.
+fingerprint and integrates with ioBroker and the Jarvis app. It also works without
+Jarvis: see [Using it without Jarvis](#using-it-without-jarvis).
 
 ## Features
 
@@ -50,6 +51,31 @@ release; persistent configuration stays in `shared/`. Roll back with
 
 Caddy provides HTTPS with a private CA (port 443 for the web interface, 8443 for go2rtc).
 Clients must trust the Caddy root certificate. Use a VPN for access from outside the LAN.
+
+## Using it without Jarvis
+
+Everything except the Jarvis app integration works on its own: fingerprint access,
+door relay, MQTT, the web interface and live video. For ring notifications and calls
+without Jarvis, leave **Jarvis-Nutzer** empty and set **Benachrichtigung beim Klingeln**
+in the settings:
+
+- **ntfy:** enter a topic URL such as `https://ntfy.sh/<long-random-topic>` (or your own
+  ntfy server) and subscribe to it in the ntfy app. Optional: an access token for
+  protected topics, and the visitor snapshot as attachment. The snapshot leaves your
+  network, so it is off by default; use a self-hosted server if that matters.
+- **Webhook:** NexusEntry POSTs a JSON body (`event`, `test`, `callId`, `reason`, `time`,
+  `expiresAt`, `videoUrl`, `previewUrl`, optionally `snapshotJpegBase64`) with an optional
+  `Authorization: Bearer` token. Use it for Home Assistant, Node-RED and similar.
+
+Tapping the notification opens the camera page. For calls without Jarvis recipients it
+shows **Annehmen**, **Sprechen** and **Auflegen**: video and door audio play in the
+browser and **Sprechen** sends your microphone to the doorbell speaker. Talking needs
+HTTPS with the trusted Caddy root certificate, because browsers only grant microphone
+access to secure pages. Outside your LAN, use a VPN; the notification link points to
+`NexusEntry-Basisadresse`.
+
+The **Testanruf** button notifies without ringtone or house bell. Notifications are
+sent in the background, so a slow server never delays the ring.
 
 ## MQTT
 

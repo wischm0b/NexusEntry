@@ -66,6 +66,7 @@
             ? "Ruf angenommen"
             : "Kein aktiver Ruf";
       }
+      document.dispatchEvent(new CustomEvent("nexusentry-call", { detail: data }));
     });
   }
 
@@ -596,6 +597,87 @@
     });
   }
 
+  // Answer, talk and hang up in the browser. Only offered for calls without
+  // Jarvis recipients; those calls belong to the app and reject web commands.
+  function setupCallControls() {
+    const box = byId("call-actions");
+    const player = byId("video-stream");
+    if (!box || !player) return;
+    const answer = byId("call-answer");
+    const talk = byId("call-talk");
+    const hangup = byId("call-hangup");
+    const talkFrame = byId("talk-stream");
+    const start = byId("start-video");
+    const stop = byId("stop-video");
+    const placeholder = byId("video-placeholder");
+    let call = null;
+
+    const stopTalk = () => {
+      if (talkFrame) talkFrame.removeAttribute("src");
+      talk.textContent = "Sprechen";
+      talk.classList.remove("primary");
+    };
+    const showPlayer = (src) => {
+      if (player.getAttribute("src") !== src) player.src = src;
+      player.hidden = false;
+      if (placeholder) placeholder.hidden = true;
+      if (start) start.hidden = true;
+      if (stop) stop.hidden = false;
+    };
+    const send = async (action) => {
+      const body = new URLSearchParams({ action, callId: call?.callId || "" });
+      if (csrfToken) body.set("_csrf", csrfToken);
+      await fetch("/call", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": csrfToken },
+        body: body.toString(),
+      });
+    };
+    const render = (data) => {
+      const active = data && (data.state === "ringing" || data.state === "answered");
+      const webCall = active && !(data.targetUsers || []).length;
+      call = webCall ? data : null;
+      box.hidden = !webCall;
+      if (!webCall) {
+        stopTalk();
+        if (player.getAttribute("src") === player.dataset.callSrc) stop?.click();
+        return;
+      }
+      const answered = data.state === "answered";
+      answer.hidden = answered;
+      talk.hidden = !answered;
+      hangup.textContent = answered ? "Auflegen" : "Ablehnen";
+      showPlayer(answered ? player.dataset.callSrc : player.dataset.src);
+    };
+
+    answer.addEventListener("click", async () => {
+      answer.disabled = true;
+      try {
+        await send("answer");
+        // Start sound in the click's user gesture so autoplay is allowed.
+        showPlayer(player.dataset.callSrc);
+      } finally {
+        answer.disabled = false;
+      }
+    });
+    talk.addEventListener("click", () => {
+      if (!talkFrame) return;
+      if (talkFrame.getAttribute("src")) {
+        stopTalk();
+      } else {
+        talkFrame.src = talkFrame.dataset.src;
+        talk.textContent = "Sprechen beenden";
+        talk.classList.add("primary");
+      }
+    });
+    hangup.addEventListener("click", () => send(call?.state === "answered" ? "end" : "reject"));
+    document.addEventListener("nexusentry-call", (event) => render(event.detail));
+    fetch("/api/status", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => { if (data && data.call) render(data.call); })
+      .catch(() => {});
+  }
+
   function setupTestCall() {
     const button = document.querySelector("[data-test-call]");
     if (!button) return;
@@ -761,6 +843,7 @@
     setupVideo();
     setupSettings();
     setupTestCall();
+    setupCallControls();
     setupDiagnosticConsole();
     setupMicrophoneTest();
     setupHardwareTests();

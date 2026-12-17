@@ -94,10 +94,33 @@
                 <p class="help">Mehrere Empfänger durch Komma trennen.</p>
                 <div>
                   <button type="button" class="ghost" data-test-call>Testanruf starten</button>
-                  <p class="help">Der Raspberry Pi ruft den ersten gespeicherten Jarvis-Empfänger an.</p>
+                  <p class="help">Der Raspberry Pi ruft den ersten gespeicherten Jarvis-Empfänger an. Ohne Jarvis-Nutzer geht der Testanruf nur an die Benachrichtigung, ohne Klingelton.</p>
                   <p data-test-call-result role="status" hidden></p>
                 </div>
               </div>
+              <div class="field">
+                <label for="notify_type">Benachrichtigung beim Klingeln</label>
+                <select id="notify_type" name="notify_type" data-selected="%NOTIFY_TYPE%">
+                  <option value="off">Aus</option>
+                  <option value="ntfy">ntfy (Push aufs Handy)</option>
+                  <option value="webhook">Webhook (JSON)</option>
+                </select>
+                <small>Funktioniert ohne Jarvis-App. Der Link öffnet die Kameraseite zum Annehmen und Sprechen.</small>
+              </div>
+              <div class="field">
+                <label for="notify_url">Benachrichtigungsadresse</label>
+                <input id="notify_url" name="notify_url" value="%NOTIFY_URL%" placeholder="https://ntfy.sh/mein-geheimes-thema">
+              </div>
+              <div class="field">
+                <label for="notify_token">Zugangstoken (optional)</label>
+                <input id="notify_token" name="notify_token" type="password" autocomplete="off" value="%NOTIFY_TOKEN%">
+                <small>Wird als Bearer-Token gesendet und nie per MQTT veröffentlicht.</small>
+              </div>
+              <label class="switch-row" for="notify_snapshot">
+                <span><strong>Vorschaubild mitsenden</strong><small>Das Türbild geht dabei an den Benachrichtigungsdienst.</small></span>
+                <input id="notify_snapshot" name="notify_snapshot" type="checkbox" %NOTIFY_SNAPSHOT%>
+                <span class="switch" aria-hidden="true"></span>
+              </label>
               <div class="field">
                 <label for="public_base_url">NexusEntry-Basisadresse</label>
                 <input id="public_base_url" name="public_base_url" value="%PUBLIC_BASE_URL%" placeholder="https://192.0.2.10">
