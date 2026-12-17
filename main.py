@@ -1043,19 +1043,10 @@ class CallManager:
         self._stop_prewarm(force=True)
         stream = self.settings.mediaStreamName or "doorbell"
         try:
-            self._prewarm_process = subprocess.Popen(
-                [
-                    "ffmpeg", "-hide_banner", "-loglevel", "error",
-                    "-fflags", "nobuffer", "-flags", "low_delay",
-                    "-analyzeduration", "0", "-probesize", "32768",
-                    "-rtsp_transport", "tcp", "-timeout", "3000000", "-i",
-                    f"rtsp://127.0.0.1:8554/{stream}?video",
-                    "-map", "0:v:0", "-c:v", "copy", "-f", "null", "-",
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            # An ffmpeg consumer here cost about 40 MB of RAM and swap around
+            # the clock in standby, which pushed the rest of the Pi into swap
+            # and slowed the first microphone start after idle to 8-13 s.
+            self._prewarm_process = RtspWarmup(f"rtsp://127.0.0.1:8554/{stream}?video")
         except OSError as exc:
             self.status_log.add(f"Kamera-Prewarm konnte nicht starten: {exc}", "warn")
             return

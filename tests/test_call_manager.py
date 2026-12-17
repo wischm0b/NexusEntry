@@ -326,6 +326,23 @@ class CallManagerTests(unittest.TestCase):
         audio.terminate.assert_called_once()
         self.assertIsNone(manager._audio_prewarm_process)
 
+    def test_video_prewarm_uses_in_process_rtsp_client(self):
+        manager = CallManager(AppSettings(), FakeMqtt(), FakeSpeaker(),
+                              FakeEvents(), FakeStatus())
+        manager._mode_probe_timer.cancel()
+        manager._schedule_mode_probe = lambda _delay=10: None
+        video = Mock()
+        video.poll.return_value = None
+        with patch("main.RtspWarmup", return_value=video) as start, \
+                patch("main.subprocess.Popen") as popen:
+            manager._start_prewarm()
+            manager._start_prewarm()
+            start.assert_called_once_with("rtsp://127.0.0.1:8554/doorbell?video")
+            popen.assert_not_called()
+            manager._stop_prewarm(force=True)
+        video.terminate.assert_called_once()
+        self.assertIsNone(manager._prewarm_process)
+
     def test_active_call_is_not_replaced_by_repeated_trigger(self):
         mqtt = FakeMqtt()
         events = FakeEvents()
