@@ -1,42 +1,24 @@
-# R503: manueller Softreset und passive Störungsmeldungen
+# Fingerprint sensor diagnostics
 
-Ab Version 0.16.3: Einstellungen → Expertenmodus → Hardwaretests →
-Fingerabdrucksensor → **R503-Softreset**. Der vorhandene, authentifizierte
-Hardwaretest-Endpunkt mit CSRF-Prüfung verarbeitet `device=fingerprint-reset`.
-Reset und Scans/Enrollment sind gegenseitig gesperrt. Der Reset sendet
-`soft_reset()`, prüft danach Passwort-Handshake, Systemparameter und Template-Liste
-und setzt bei Erfolg die Bereitschaftsanzeige. Es werden keine Templates gelöscht.
-Ein fehlgeschlagener Reset bleibt als Fehler sichtbar und kann erneut versucht werden.
-Die Prüfung bestätigt die Kommunikation; die Fingererkennung danach selbst testen.
+## Manual soft reset
 
-Die Überwachung läuft alle fünf Sekunden in einem eigenen Thread. Während Scans,
-Enrollment und Hardwaretests führt sie keine Sensorabfragen aus. Im Ruhezustand
-liest sie Systemparameter und bei aktivem Ring ein Bild, ohne Suche/Türaktion.
-Sie verändert weder LEDs noch Verbindungen und sendet keinerlei Resetbefehl.
+Settings → Expert mode → Hardware tests → Fingerprint sensor → **R503 soft reset**.
+The reset re-checks the handshake, system parameters and template list. No templates
+are deleted.
 
-Gemeldet werden:
+## Passive monitoring
 
-- Drei aufeinanderfolgende fehlgeschlagene Sensorprüfungen.
-- Ring mindestens 30 Sekunden aktiv, dabei kontinuierlich `NOFINGER`.
-- Mindestens drei Scanfehler in 60 Sekunden. Unbekannte Abdrücke zählen nicht.
-- Sensoroperation länger als 180 Sekunden beschäftigt (Enrollment kann regulär
-  bis etwa 141 Sekunden dauern).
+A background check runs every 5 seconds (paused during scans, enrollment and tests)
+and reports:
 
-Der Status steht in `/api/diagnostics` unter `fingerprint.health` und als
-retained MQTT JSON unter `<mqttRootTopic>/health/fingerprint`. Ein Fehler hat
-eine stabile ID bis zum Ende der beobachteten Störung. Das ist eine
-Verdachtsdiagnose: Feuchtigkeit, Verkabelung und einen Hardwaredefekt kann die
-Software damit nicht zuverlässig unterscheiden. Ein ausbleibendes Touch-Signal
-ohne weitere Fehler ist nicht sicher erkennbar. Scanfehler gelten nach einem
-erfolgreichen Treffer als behoben.
+- three consecutive failed sensor checks,
+- the ring active for 30 s while reporting no finger,
+- at least three scan errors within 60 s (unknown fingers do not count),
+- a sensor operation busy for more than 180 s.
 
-`iobroker-fingerprint-alerts.js` als eigenes JavaScript-Skript installieren.
-Standard: `mqtt.0.NexusEntry.health.fingerprint` → `jarvis-push.0` → konfigurierter Empfänger.
-Eigene Zustände unter `0_userdata.0.NexusEntryFingerprint`. Warteschlange,
-verarbeitete Fehler-IDs und 30 Minuten Nachrichtensperre pro Fehlerart werden
-persistent gespeichert. Bei ausgefallenem Push-Adapter wird die Übergabe später
-nachgeholt. Eine Übergabe an den Adapter bestätigt nicht die Anzeige am Telefon.
-Das Skript greift nicht in den bestehenden Stromreset-Watchdog ein.
+The status is available in `/api/diagnostics` under `fingerprint.health` and as retained
+JSON on `<root>/health/fingerprint`. It is a hint, not a diagnosis: moisture, wiring and
+hardware faults cannot be told apart. There is no automatic countermeasure.
 
-Es gibt **keine automatische Gegenmaßnahme für Sensorstörungen**.
-Der vorhandene Verbindungswatchdog bleibt unabhängig davon bestehen.
+`iobroker-fingerprint-alerts.js` forwards alerts to a Jarvis push recipient, with one
+message per fault type every 30 minutes at most.
