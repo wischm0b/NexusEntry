@@ -1,0 +1,23 @@
+// Runs inside the existing ioBroker container after the staged tests pass.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
+const root='/opt/iobroker/node_modules/iobroker.jarvis-push';
+const library=path.join(root,'lib/jarvis.account-pages.js');
+const htmlPath=path.join(root,'www/jarvis-push/modern.html');
+const oldName='notification-details-f329b45b9f3b.js';
+const before=fs.readFileSync(library);
+if(crypto.createHash('sha256').update(before).digest('hex')!=='9fecb8d95b6ac05a018f36c56d68184f11a465094f556ea778e11a42bb8a9db0')throw Error('Live library changed; refusing overwrite');
+const html=fs.readFileSync(htmlPath,'utf8');
+if(!html.includes(oldName))throw Error('Live notification asset changed');
+const script=fs.readFileSync('/tmp/visitor-notification-details.js');
+const next=fs.readFileSync('/tmp/visitor-account-pages.js');
+new vm.Script(script.toString());new vm.Script(next.toString());
+const name='notification-details-'+crypto.createHash('sha256').update(script).digest('hex').slice(0,12)+'.js';
+const backup='/opt/iobroker/iobroker-data/jarvis-push/visitor-image-backup-'+Date.now();
+fs.mkdirSync(backup,{recursive:true,mode:0o700});
+fs.copyFileSync(library,path.join(backup,'jarvis.account-pages.js'));
+fs.copyFileSync(htmlPath,path.join(backup,'modern.html'));
+fs.copyFileSync(path.join(root,'www/jarvis-push',oldName),path.join(backup,oldName));
+fs.writeFileSync(path.join(root,'www/jarvis-push',name),script);
+fs.writeFileSync(library,next);
+fs.writeFileSync(htmlPath,html.replace(oldName,name));
+console.log(JSON.stringify({backup,asset:name}));
