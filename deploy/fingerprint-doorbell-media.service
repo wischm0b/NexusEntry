@@ -1,0 +1,21 @@
+[Unit]
+Description=NexusEntry WebRTC media
+After=@@SERVICE_NAME@@.service
+Requires=@@SERVICE_NAME@@.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@@APP_USER@@
+Group=@@APP_USER@@
+RuntimeDirectory=nexusentry-camera
+RuntimeDirectoryMode=0700
+WorkingDirectory=@@APP_ROOT@@/current
+ExecStart=/usr/local/bin/go2rtc -config @@APP_ROOT@@/shared/go2rtc.yaml
+Restart=always
+RestartSec=3
+TimeoutStartSec=30
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

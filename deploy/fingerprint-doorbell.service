@@ -1,0 +1,21 @@
+[Unit]
+Description=NexusEntry smart entry station
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
+User=@@APP_USER@@
+Group=@@APP_USER@@
+WorkingDirectory=@@APP_ROOT@@/current
+ExecStart=@@APP_ROOT@@/venv/bin/python -u main.py
+Restart=always
+RestartSec=3
+TimeoutStartSec=45
+TimeoutStopSec=20
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

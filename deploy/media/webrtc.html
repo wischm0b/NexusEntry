@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NexusEntry Livebild</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
+video{display:block;width:100%;height:100%;object-fit:contain}
+#remote{position:absolute;inset:0;pointer-events:none;opacity:0}
+#https-image{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<video id="screen" autoplay muted playsinline></video>
+<video id="remote" autoplay muted playsinline></video>
+<img id="https-image" alt="Aktuelles Bild der Türkamera" hidden>
+<audio id="audio" autoplay></audio>
+<script>
+"use strict";
+const display = document.querySelector("#screen");
+const remote = document.querySelector("#remote");
+const sound = document.querySelector("#audio");
+const httpsImage = document.querySelector("#https-image");
+if (window.JarvisDoorbell) {
+    sound.muted = display.muted;
+    display.addEventListener("volumechange", () => { sound.muted = display.muted; });
+}
+const params = new URLSearchParams(location.search);
+const source = params.get("src") || "doorbell";
+const wantsAudio = (params.get("media") || "video audio").includes("audio");
+const connections = new Set();
+let active = true;
+let liveAt = 0;
+let liveStream = null;
+let imageUrl = null;
+let videoEpoch = 0;
+
+function url(path, kind) {
+    const endpoint = new URL(path, location.href);
+    endpoint.searchParams.set("src", source);
+    if (kind) endpoint.searchParams.set("media", kind);
+    return endpoint;
+}
+
+function connect(kind, output, attempt = 0) {
+    if (!active) return;
+    const iceServers = attempt ? [{urls: "stun:stun.l.google.com:19302"}] : [];
+    const pc = new RTCPeerConnection({iceServers});
+    const target = url("api/ws", kind);
+    target.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(target);
+    const epoch = kind === "video" ? ++videoEpoch : 0;
+    let closed = false;
+    let ready = false;
+    let offerSent = false;
+    const localCandidates = [];
+    const remoteCandidates = [];
+    const watchdog = setTimeout(() => { if (!ready) retry(); }, kind === "video" ? 3500 : 6500);
+    function close() {
+        closed = true;
+        clearTimeout(watchdog);
+        connections.delete(close);
+        pc.close();
+        socket.close();
+    }
+    function retry() {
+        if (closed) return;
+        close();
+        if (kind === "video") videoEpoch++;
+        if (active) setTimeout(() => connect(kind, output, attempt + 1), Math.min(8000, 350 * 2 ** attempt));
+    }
+    connections.add(close);
+    pc.addTransceiver(kind, {direction: "recvonly"});
+    pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed") retry();
+    };
+    pc.ontrack = ({track}) => {
+        const stream = new MediaStream([track]);
+        output.srcObject = stream;
+        output.play().catch(() => {});
+        if (kind === "audio") {
+            track.onunmute = () => { ready = true; };
+            if (!track.muted) ready = true;
+            return;
+        }
+        function frame() {
+            if (closed || epoch !== videoEpoch) return;
+            ready = true;
+            liveAt = performance.now();
+            if (liveStream !== stream) {
+                liveStream = stream;
+                display.srcObject = stream;
+                display.play().catch(() => {});
+            } else if (display.readyState >= 2 && !display.paused) {
+                httpsImage.hidden = true;
+            }
+        }
+        output.onloadeddata = frame;
+        output.ontimeupdate = frame;
+        if (output.requestVideoFrameCallback) {
+            const onVideoFrame = () => {
+                if (closed) return;
+                frame();
+                output.requestVideoFrameCallback(onVideoFrame);
+            };
+            output.requestVideoFrameCallback(onVideoFrame);
+        }
+    };
+    function send(type, value) {
+        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type, value}));
+    }
+    pc.onicecandidate = ({candidate}) => {
+        if (!candidate) return;
+        if (offerSent) send("webrtc/candidate", candidate.candidate);
+        else localCandidates.push(candidate.candidate);
+    };
+    socket.onopen = async () => {
+        try {
+            await pc.setLocalDescription(await pc.createOffer());
+            send("webrtc/offer", pc.localDescription.sdp);
+            offerSent = true;
+            for (const candidate of localCandidates) send("webrtc/candidate", candidate);
+            localCandidates.length = 0;
+        } catch { retry(); }
+    };
+    let messages = Promise.resolve();
+    socket.onmessage = ({data}) => {
+        messages = messages.then(async () => {
+            if (closed) return;
+            const {type, value} = JSON.parse(data);
+            if (type === "webrtc/answer") {
+                await pc.setRemoteDescription({type: "answer", sdp: value});
+                for (const candidate of remoteCandidates) await pc.addIceCandidate(candidate);
+                remoteCandidates.length = 0;
+            } else if (type === "webrtc/candidate" && value) {
+                const candidate = {candidate: value, sdpMLineIndex: 0};
+                if (pc.remoteDescription) await pc.addIceCandidate(candidate);
+                else remoteCandidates.push(candidate);
+            } else if (type === "error") retry();
+        }).catch(retry);
+    };
+    socket.onclose = retry;
+    if (kind === "video") {
+        const monitor = setInterval(() => {
+            if (closed) clearInterval(monitor);
+            else if (ready && performance.now() - liveAt > 3000) retry();
+        }, 1000);
+    }
+}
+
+display.addEventListener("playing", () => {
+    if (liveStream) httpsImage.hidden = true;
+});
+
+async function updateFallback() {
+    if (!active) return;
+    if (performance.now() - liveAt < 1200 && liveStream) {
+        setTimeout(updateFallback, 400);
+        return;
+    }
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), 6000);
+    try {
+        const response = await fetch(url("api/frame.jpeg"), {cache: "no-store", signal: abort.signal});
+        if (response.status === 200) {
+            const nextUrl = URL.createObjectURL(await response.blob());
+            try {
+                const next = new Image();
+                next.src = nextUrl;
+                await next.decode();
+                if (active && (!liveStream || performance.now() - liveAt >= 1200)) {
+                    if (imageUrl) URL.revokeObjectURL(imageUrl);
+                    imageUrl = nextUrl;
+                    httpsImage.src = imageUrl;
+                    if (httpsImage.hidden) {
+                        httpsImage.hidden = false;
+                        window.JarvisDoorbell?.onMediaState("playing", "Kamerabild über HTTPS");
+                    }
+                }
+            } finally {
+                if (imageUrl !== nextUrl) URL.revokeObjectURL(nextUrl);
+            }
+        } else if (response.status === 401 || response.status === 403) {
+            window.JarvisDoorbell?.onMediaState("error", "Kamerazugriff abgelehnt (HTTP " + response.status + ")");
+            active = false;
+            for (const close of connections) close();
+        }
+    } catch {
+        // A later poll can recover independently of either WebRTC connection.
+    } finally {
+        clearTimeout(timeout);
+        if (active) setTimeout(updateFallback, 300);
+    }
+}
+
+setTimeout(updateFallback, 0);
+try {
+    connect("video", remote);
+    if (wantsAudio) connect("audio", sound);
+} catch {
+    // HTTPS images remain available even if this WebView cannot start WebRTC.
+}
+addEventListener("pagehide", () => {
+    active = false;
+    for (const close of connections) close();
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+});
+</script>
+</body>
+</html>

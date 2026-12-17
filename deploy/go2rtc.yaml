@@ -1,0 +1,41 @@
+app:
+  modules: [api, ws, rtsp, webrtc, exec, alsa, ffmpeg, mjpeg]
+
+api:
+  listen: "127.0.0.1:1984"
+  # Static assets are registered by go2rtc through the catch-all route `/`.
+  # API routes remain explicitly restricted below.
+  allow_paths: [/, /api, /api/streams, /api/ws, /api/webrtc, /api/frame.jpeg]
+
+rtsp:
+  listen: "127.0.0.1:8554"
+
+webrtc:
+  listen: ":8555"
+
+exec:
+  allow_paths: [@@APP_ROOT@@/venv/bin/python, /usr/bin/ffmpeg]
+
+ffmpeg:
+  # Use the absolute binary path so the exec allow-list remains narrow.
+  bin: /usr/bin/ffmpeg
+
+streams:
+  doorbell_microphone:
+    # Internal lossless source. It is deliberately kept out of the public
+    # doorbell stream so WebRTC can never select linear PCM directly.
+    - "exec:@@APP_ROOT@@/venv/bin/python -u @@APP_ROOT@@/current/media_microphone.py"
+  doorbell:
+    - "exec:@@APP_ROOT@@/venv/bin/python -u @@APP_ROOT@@/current/media_camera.py#killsignal=15#killtimeout=5"
+    # Direct Opus RTSP avoids the WAV intermediary's byte-based timestamps.
+    # Processing and call-only peak-limited gain are owned by this script.
+    - "exec:@@APP_ROOT@@/venv/bin/python -u @@APP_ROOT@@/current/media_microphone.py --rtsp-output {output}#killsignal=15#killtimeout=5"
+  doorbell_talk:
+    # WebRTC browsers offer PCMU/8000, not raw S16BE/48000. The exec
+    # backchannel forwards payloads unchanged; our player performs decoding.
+    # Each exec backchannel accepts one producer. Additional entries give
+    # simultaneous talkers independent pipes to the shared ALSA output.
+    - &talk_slot "exec:@@APP_ROOT@@/venv/bin/python -u @@APP_ROOT@@/current/media_backchannel.py --input-format pcmu#backchannel=1#audio=pcmu/8000#killsignal=15#killtimeout=5"
+    - *talk_slot
+    - *talk_slot
+    - *talk_slot

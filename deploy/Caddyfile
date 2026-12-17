@@ -1,0 +1,48 @@
+{
+	auto_https disable_redirects
+}
+
+https://@@LAN_ADDRESS@@, https://nexusentry.local {
+	tls {
+		issuer internal {
+			lifetime 120h
+		}
+	}
+	reverse_proxy 127.0.0.1:8000
+}
+
+https://@@LAN_ADDRESS@@:8443, https://nexusentry.local:8443 {
+	header {
+		Content-Security-Policy "frame-ancestors 'self' https://@@LAN_ADDRESS@@ https://nexusentry.local"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	tls {
+		issuer internal {
+			lifetime 120h
+		}
+	}
+	@viewer {
+		path /webrtc.html
+		not query media=microphone
+	}
+	handle @viewer {
+		forward_auth 127.0.0.1:8000 {
+			uri /api/auth/verify
+			header_up X-Nexus-Media-Auth 1
+		}
+		root * /opt/fingerprint-doorbell/current/deploy/media
+		header Cache-Control "no-store"
+		file_server
+	}
+	handle /api/frame.jpeg {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		forward_auth 127.0.0.1:8000 {
+			uri /api/auth/verify
+			header_up X-Nexus-Media-Auth 1
+		}
+		reverse_proxy 127.0.0.1:1984
+	}
+}
