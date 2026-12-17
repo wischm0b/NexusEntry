@@ -598,7 +598,7 @@
   }
 
   // Answer, talk and hang up in the browser. Only offered for calls without
-  // Jarvis recipients; those calls belong to the app and reject web commands.
+  // NexusHome recipients; those calls belong to the app and reject web commands.
   function setupCallControls() {
     const box = byId("call-actions");
     const player = byId("video-stream");

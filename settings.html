@@ -86,15 +86,15 @@
             <span class="section-badge">Direktverbindung</span>
           </div>
           <div class="subsection">
-            <h3>Ruf & Jarvis</h3>
+            <h3>Ruf & NexusHome</h3>
             <div class="form-grid">
               <div class="field span-2">
-                <label for="jarvis_users">Jarvis-Nutzer</label>
+                <label for="jarvis_users">NexusHome-Nutzer</label>
                 <input id="jarvis_users" name="jarvis_users" value="%JARVIS_USERS%" placeholder="alice, lisa">
                 <p class="help">Mehrere Empfänger durch Komma trennen.</p>
                 <div>
                   <button type="button" class="ghost" data-test-call>Testanruf starten</button>
-                  <p class="help">Der Raspberry Pi ruft den ersten gespeicherten Jarvis-Empfänger an. Ohne Jarvis-Nutzer geht der Testanruf nur an die Benachrichtigung, ohne Klingelton.</p>
+                  <p class="help">Der Raspberry Pi ruft den ersten gespeicherten NexusHome-Nutzer an. Ohne NexusHome-Nutzer geht der Testanruf nur an die Benachrichtigung, ohne Klingelton.</p>
                   <p data-test-call-result role="status" hidden></p>
                 </div>
               </div>
@@ -105,7 +105,7 @@
                   <option value="ntfy">ntfy (Push aufs Handy)</option>
                   <option value="webhook">Webhook (JSON)</option>
                 </select>
-                <small>Funktioniert ohne Jarvis-App. Der Link öffnet die Kameraseite zum Annehmen und Sprechen.</small>
+                <small>Funktioniert ohne NexusHome. Der Link öffnet die Kameraseite zum Annehmen und Sprechen.</small>
               </div>
               <div class="field">
                 <label for="notify_url">Benachrichtigungsadresse</label>
@@ -158,7 +158,7 @@
                 </div>
               </div>
               <label class="switch-row span-2" for="unknown_fingerprint_calls">
-                <span><strong>Bei unbekanntem Finger anrufen</strong><small>Standardmäßig aus. Ein Fehlscan startet sonst einen Jarvis-Anruf.</small></span>
+                <span><strong>Bei unbekanntem Finger anrufen</strong><small>Standardmäßig aus. Ein Fehlscan startet sonst einen NexusHome-Anruf.</small></span>
                 <input id="unknown_fingerprint_calls" name="unknown_fingerprint_calls" type="checkbox" %UNKNOWN_FINGERPRINT_CALLS%>
                 <span class="switch" aria-hidden="true"></span>
               </label>
@@ -430,7 +430,7 @@
             <div>
               <span class="eyebrow">Diagnose</span>
               <h2>Hardware testen</h2>
-              <p>Jede Baugruppe einzeln prüfen, ohne einen Jarvis-Anruf zu starten.</p>
+              <p>Jede Baugruppe einzeln prüfen, ohne einen NexusHome-Anruf zu starten.</p>
             </div>
             <button class="ghost hardware-status-refresh" type="button" data-hardware-status-refresh>Geräte neu prüfen</button>
           </div>

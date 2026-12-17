@@ -2,14 +2,15 @@
 
 MQTT-enabled video doorbell for a Raspberry Pi with an R503 fingerprint sensor.
 It rings, streams video and two-way audio over WebRTC, opens the door on a known
-fingerprint and integrates with ioBroker and the Jarvis app. It also works without
-Jarvis: see [Using it without Jarvis](#using-it-without-jarvis).
+fingerprint and integrates with ioBroker and the NexusHome app (through the Jarvis ioBroker
+adapter). It also works without NexusHome: see
+[Using it without NexusHome](#using-it-without-nexushome).
 
 ## Features
 
 - **Fingerprint access:** R503 enrollment with read-back verification of the stored slot.
 - **Video calls:** go2rtc serves WebRTC video, audio and talk-back directly from the Pi.
-  Call signalling runs over MQTT and Jarvis push; media never passes through ioBroker.
+  Call signalling runs over MQTT and NexusHome push; media never passes through ioBroker.
 - **Visitor preview:** a snapshot is attached to each call before live video is available.
 - **Optional local face recognition** (YuNet + SFace). Runs on demand only and has no
   access to the door opener.
@@ -52,11 +53,11 @@ release; persistent configuration stays in `shared/`. Roll back with
 Caddy provides HTTPS with a private CA (port 443 for the web interface, 8443 for go2rtc).
 Clients must trust the Caddy root certificate. Use a VPN for access from outside the LAN.
 
-## Using it without Jarvis
+## Using it without NexusHome
 
-Everything except the Jarvis app integration works on its own: fingerprint access,
+Everything except the NexusHome integration works on its own: fingerprint access,
 door relay, MQTT, the web interface and live video. For ring notifications and calls
-without Jarvis, leave **Jarvis-Nutzer** empty and set **Benachrichtigung beim Klingeln**
+without NexusHome, leave **NexusHome-Nutzer** empty and set **Benachrichtigung beim Klingeln**
 in the settings:
 
 - **ntfy:** enter a topic URL such as `https://ntfy.sh/<long-random-topic>` (or your own
@@ -67,7 +68,7 @@ in the settings:
   `expiresAt`, `videoUrl`, `previewUrl`, optionally `snapshotJpegBase64`) with an optional
   `Authorization: Bearer` token. Use it for Home Assistant, Node-RED and similar.
 
-Tapping the notification opens the camera page. For calls without Jarvis recipients it
+Tapping the notification opens the camera page. For calls without NexusHome users it
 shows **Annehmen**, **Sprechen** and **Auflegen**: video and door audio play in the
 browser and **Sprechen** sends your microphone to the doorbell speaker. Talking needs
 HTTPS with the trusted Caddy root certificate, because browsers only grant microphone

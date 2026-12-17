@@ -1166,7 +1166,7 @@ class CallManager:
                 if self._active:
                     raise ValueError("Ein Klingelruf läuft bereits.")
                 if not targets and not self._notifier_configured():
-                    raise ValueError("Speichere zuerst mindestens einen Jarvis-Empfänger oder eine Benachrichtigung.")
+                    raise ValueError("Speichere zuerst mindestens einen NexusHome-Nutzer oder eine Benachrichtigung.")
                 targets = targets[:1]
             now = time.monotonic()
             if self._last_ring is not None and now - self._last_ring < self.settings.ringCooldownSeconds:
@@ -1234,9 +1234,9 @@ class CallManager:
                     f" für {', '.join(targets)}."
                     if targets
                     else (
-                        "; Benachrichtigung ohne Jarvis-Nutzer."
+                        "; Benachrichtigung ohne NexusHome-Nutzer."
                         if self._notifier_configured()
-                        else "; noch keine Jarvis-Nutzer oder Benachrichtigung konfiguriert."
+                        else "; noch keine NexusHome-Nutzer oder Benachrichtigung konfiguriert."
                     )
                 ),
                 "ok" if targets or self._notifier_configured() else "warn",

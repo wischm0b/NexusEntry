@@ -134,7 +134,7 @@ class SettingsExpertModeTests(unittest.TestCase):
         self.assertIn('<a href="#calls"><span>01</span>Verbindungen</a>', self.html)
         self.assertNotIn('href="#mqtt"', self.html)
         calls = self.html.split('<section id="calls"', 1)[1].split('<section id="media"', 1)[0]
-        self.assertIn("<h3>Ruf & Jarvis</h3>", calls)
+        self.assertIn("<h3>Ruf & NexusHome</h3>", calls)
         self.assertIn("<h3>MQTT & ioBroker</h3>", calls)
         self.assertIn('id="mqtt_server"', calls)
 
