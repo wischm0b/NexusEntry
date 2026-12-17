@@ -2515,10 +2515,11 @@ class DoorbellController:
         time.sleep(1)
         try:
             result = subprocess.run(
+                # No sudo: the service runs with NoNewPrivileges; the polkit
+                # rule deploy/polkit/50-nexusentry.rules allows this restart.
                 [
-                    "sudo",
-                    "-n",
                     "systemctl",
+                    "--no-ask-password",
                     "--no-block",
                     "restart",
                     "fingerprint-doorbell",
@@ -3234,7 +3235,7 @@ class DoorbellHTTPHandler(server.BaseHTTPRequestHandler):
         time.sleep(1)
         try:
             result = subprocess.run(
-                ["sudo", "-n", "systemctl", "reboot"],
+                ["systemctl", "--no-ask-password", "reboot"],
                 check=False,
                 capture_output=True,
                 text=True,

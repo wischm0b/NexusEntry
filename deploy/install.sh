@@ -44,6 +44,8 @@ sed -e "s|@@APP_ROOT@@|$APP_ROOT|g" -e "s|@@APP_USER@@|$APP_USER|g" -e "s|@@SERV
 install -d "/etc/systemd/system/$SERVICE_NAME.service.d" "/etc/systemd/system/$SERVICE_NAME-media.service.d"
 install -m 0644 "$RELEASE_DIR/deploy/fingerprint-doorbell-hardening.conf" "/etc/systemd/system/$SERVICE_NAME.service.d/override.conf"
 install -m 0644 "$RELEASE_DIR/deploy/fingerprint-doorbell-media-hardening.conf" "/etc/systemd/system/$SERVICE_NAME-media.service.d/override.conf"
+sed -e "s|@@APP_USER@@|$APP_USER|g" -e "s|@@SERVICE_NAME@@|$SERVICE_NAME|g" "$RELEASE_DIR/deploy/polkit/50-nexusentry.rules" > /etc/polkit-1/rules.d/50-nexusentry.rules
+chmod 0644 /etc/polkit-1/rules.d/50-nexusentry.rules
 sed -e "s|@@APP_ROOT@@|$APP_ROOT|g" "$RELEASE_DIR/deploy/go2rtc.yaml" > "$APP_ROOT/shared/go2rtc.yaml"
 chown "$APP_USER:$APP_USER" "$APP_ROOT/shared/go2rtc.yaml"
 CADDY_TMP="$(mktemp -d)"
