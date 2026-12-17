@@ -10,9 +10,27 @@ from pathlib import Path
 import shutil
 import struct
 import sys
+import os
+import time
 
 
 CONFIG_PATH = Path(__file__).resolve().with_name("config.json")
+# Start-up timing for call diagnostics (RAM only, bounded). go2rtc does not
+# surface exec stderr at the default log level.
+TIMING_LOG = Path("/run/nexusentry-camera/microphone-timing.log")
+TIMING_LOG_MAX_BYTES = 64 * 1024
+_STARTED = time.monotonic()
+
+
+def timing(event: str) -> None:
+    try:
+        if TIMING_LOG.exists() and TIMING_LOG.stat().st_size > TIMING_LOG_MAX_BYTES:
+            TIMING_LOG.write_text("")
+        with TIMING_LOG.open("a", encoding="utf-8") as log:
+            log.write(f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d} "
+                      f"pid={os.getpid()} +{(time.monotonic() - _STARTED) * 1000:.0f}ms {event}\n")
+    except OSError:
+        pass
 
 
 class HighPassFilter:
@@ -100,8 +118,10 @@ def main() -> None:
     parser.add_argument("--rtsp-output", default="")
     args = parser.parse_args()
     def stop(_signal, _frame):
+        timing("SIGTERM")
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, stop)
+    timing("start " + ("rtsp" if args.rtsp_output else "stdout"))
     capture_device, capture_channel, gain_percent, high_pass_enabled, cutoff_hz = capture_configuration()
     recorder = shutil.which("arecord")
     if not recorder:
@@ -115,6 +135,7 @@ def main() -> None:
         ],
         stdout=subprocess.PIPE,
     )
+    timing("encoder and arecord spawned")
     output = encoder.stdin if encoder is not None else sys.stdout.buffer
     if encoder is None:
         output.write(struct.pack(
@@ -125,9 +146,13 @@ def main() -> None:
         output.flush()
     pending = b""
     high_pass = HighPassFilter(cutoff_hz=cutoff_hz) if high_pass_enabled else None
+    first_chunk = True
     try:
         assert capture.stdout is not None
         while incoming := capture.stdout.read(3840):
+            if first_chunk:
+                timing("first capture data")
+                first_chunk = False
             chunk = pending + incoming
             complete = len(chunk) - (len(chunk) % 4)
             pending = chunk[complete:]
@@ -145,8 +170,9 @@ def main() -> None:
                 mono.byteswap()
             output.write(mono.tobytes())
             output.flush()
+        timing(f"capture ended, arecord rc={capture.poll()}")
     except BrokenPipeError:
-        pass
+        timing("output closed")
     finally:
         if capture.stdout is not None:
             capture.stdout.close()
