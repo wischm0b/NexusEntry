@@ -1,0 +1,7 @@
+{
+  "PiHost": "pi@192.0.2.10",
+  "LanAddress": "192.0.2.10",
+  "AppUser": "pi",
+  "IdentityFile": "%USERPROFILE%/.ssh/nexusentry_ed25519",
+  "WifiSsid": "MeinWLAN"
+}

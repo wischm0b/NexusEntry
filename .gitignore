@@ -1,0 +1,25 @@
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+config.json
+mqttConfig.json
+fingerList.json
+auth.json
+jarvis_identity.json
+.release-blocklist.local
+3D_Model/
+
+# Private / lokale Arbeitsdateien, nicht veroeffentlichen
+UEBERGABE*.md
+*.intern.md
+.codex-attachments/
+.codex-remote-attachments/
+.agents/
+outputs/
+*.apk
+*.pem
+*.key
+id_*
+*_ed25519
+site.local.json
