@@ -281,10 +281,13 @@ class MQTTService:
             return
         root = self.settings.mqttRootTopic
         call_command = topic == f"{root}/call/command"
-        if call_command and not self._accept_call_message(payload, retained):
+        # ioBroker delivers a fresh call/test as retained as well. Accept it
+        # only with a unique, current requestId/issuedAt like call/command.
+        test_command = topic == f"{root}/call/test" and retained and payload.lstrip().startswith("{")
+        if (call_command or test_command) and not self._accept_call_message(payload, retained):
             return
         actuator = topic in {f"{root}/doorOpener", f"{root}/relay/command", f"{root}/call/command", f"{root}/call/test"}
-        if actuator and not call_command and retained:
+        if actuator and not call_command and not test_command and retained:
             self.status.add(f"Gespeicherter Aktorbefehl beim Verbinden ignoriert: {topic}", "warn")
             return
         if not actuator and self._last_control_payloads.get(topic) == payload:

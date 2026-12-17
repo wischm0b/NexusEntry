@@ -95,6 +95,19 @@ class MQTTServiceTests(unittest.TestCase):
         service._process_message(message.topic, message.payload.decode(), message.retain)
         service.message_handler.assert_called_once()
 
+    def test_fresh_retained_test_call_is_processed_once_and_stale_one_ignored(self):
+        from unittest.mock import Mock
+        service = MQTTService(AppSettings(mqttRootTopic="entry"), FakeStatus())
+        service.message_handler = Mock()
+        fresh = json.dumps({"requestId": "test-request", "issuedAt": time.time() * 1000})
+        service._process_message("entry/call/test", fresh, True)
+        service._process_message("entry/call/test", fresh, True)
+        stale = json.dumps({"requestId": "stale-request", "issuedAt": time.time() * 1000 - 60000})
+        service._process_message("entry/call/test", stale, True)
+        service._process_message("entry/call/test", "true", True)
+        service._process_message("entry/call/test", '{"requestId": "no-time"}', True)
+        service.message_handler.assert_called_once_with("entry/call/test", fresh)
+
     def test_old_future_or_invalid_call_commands_are_rejected(self):
         from unittest.mock import Mock
         service = MQTTService(AppSettings(mqttRootTopic="entry"), FakeStatus())
