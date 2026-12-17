@@ -108,10 +108,15 @@ def encoder_command(output_url: str, channel: int = 1, gain_percent: int = 100,
     Replaces the former Python sample loop (about half a CPU core). ffmpeg's
     own ALSA input busy-polls on this Pi, so arecord keeps doing the capture.
     Filters run in float, so the gain no longer hard-clips before the limiter.
+    Most of the raw signal at the door is hum and rumble below 150 Hz, so the
+    high-pass is two 2-pole stages (24 dB/octave); a low-pass and a light
+    FFT denoiser take out hiss before the large gain.
     """
     filters = [f"pan=mono|c0=c{max(1, min(2, int(channel))) - 1}"]
     if high_pass_enabled:
-        filters.append(f"highpass=f={max(20, min(500, int(cutoff_hz)))}:poles=1")
+        cutoff = max(20, min(500, int(cutoff_hz)))
+        filters += [f"highpass=f={cutoff}", f"highpass=f={cutoff}"]
+    filters += ["lowpass=f=7000", "afftdn=nr=12:nf=-50:tn=1"]
     gain = max(0, min(4000, int(gain_percent)))
     if gain != 100:
         filters.append(f"volume={gain / 100:g}")
@@ -119,7 +124,7 @@ def encoder_command(output_url: str, channel: int = 1, gain_percent: int = 100,
     return [
         "/usr/bin/ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
         "-fflags", "nobuffer", "-analyzeduration", "0", "-probesize", "32",
-        "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
+        "-f", "s32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
         "-af", ",".join(filters),
         "-c:a", "libopus", "-application", "lowdelay", "-frame_duration", "20",
         "-ar", "48000", "-ac", "2", "-flush_packets", "1", "-muxdelay", "0",
@@ -129,7 +134,8 @@ def encoder_command(output_url: str, channel: int = 1, gain_percent: int = 100,
 
 def capture_command(recorder: str, device: str) -> list[str]:
     # One second of ALSA buffer absorbs ffmpeg's start-up without an overrun.
-    return [recorder, "-q", "-D", device, "-t", "raw", "-f", "S16_LE",
+    # S32_LE is the card's native format and keeps all 18 bits of the mic.
+    return [recorder, "-q", "-D", device, "-t", "raw", "-f", "S32_LE",
             "-r", "48000", "-c", "2", "-B", "1000000", "-"]
 
 
