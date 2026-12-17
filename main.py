@@ -35,6 +35,7 @@ from web_auth import AuthManager
 from jarvis_identity import JarvisIdentity, BRIDGE_HEADER, BRIDGE_PREFIX
 from media_camera import cached_mode
 from media_microphone import HighPassFilter, apply_gain
+from media_warmup import RtspWarmup
 from SettingsManager import SettingsManager
 from visitor_recognition import VisitorRecognitionService
 from paho.mqtt import client as mqtt_client
@@ -1034,18 +1035,9 @@ class CallManager:
         if self._active and (self._audio_prewarm_process is None
                              or self._audio_prewarm_process.poll() is not None):
             stream = self.settings.mediaStreamName or "doorbell"
-            try:
-                self._audio_prewarm_process = subprocess.Popen(
-                    ["ffmpeg", "-hide_banner", "-loglevel", "error",
-                     "-analyzeduration", "1", "-probesize", "32",
-                     "-rtsp_transport", "tcp", "-timeout", "3000000", "-i",
-                     f"rtsp://127.0.0.1:8554/{stream}?audio",
-                     "-map", "0:a:0", "-c:a", "copy", "-f", "null", "-"],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            except OSError as exc:
-                self.status_log.add(f"Audio-Vorstart fehlgeschlagen: {exc}", "warn")
+            # Starting an ffmpeg consumer took 2 to 9 s under call load; a
+            # small in-process RTSP client starts the microphone at once.
+            self._audio_prewarm_process = RtspWarmup(f"rtsp://127.0.0.1:8554/{stream}?audio")
         if self._prewarm_process and self._prewarm_process.poll() is None:
             return
         self._stop_prewarm(force=True)
@@ -1370,6 +1362,12 @@ class CallManager:
                 self.status_log.add(f'Ruf-Audio konnte nicht gestoppt werden: {exc}', 'warn')
             audio = self._audio_prewarm_process
             self._audio_prewarm_process = None
+            ready_after = getattr(audio, "ready_after", None)
+            warmup_error = getattr(audio, "error", "")
+            if isinstance(ready_after, (int, float)):
+                self.status_log.add(f"Mikrofon war {ready_after:.1f} s nach dem Klingeln bereit.", "ok")
+            elif isinstance(warmup_error, str) and warmup_error:
+                self.status_log.add(f"Mikrofon-Vorstart fehlgeschlagen: {warmup_error}", "warn")
             if audio and audio.poll() is None:
                 audio.terminate()
                 # Waiting for the old consumer must not delay the next ring.

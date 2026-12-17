@@ -121,9 +121,20 @@ class BackchannelCodecTests(unittest.TestCase):
         self.assertIn('bin: /usr/bin/ffmpeg', config)
         self.assertIn('/usr/bin/ffmpeg]', config)
         from media_microphone import encoder_command
-        command = encoder_command("rtsp://127.0.0.1:8554/test")
+        from media_microphone import capture_command
+        command = encoder_command("rtsp://127.0.0.1:8554/test", 2, 4000, True, 100)
         self.assertIn("libopus", command)
-        self.assertIn("volume=2,alimiter=limit=0.95:level=0:latency=1", command)
+        self.assertEqual(command[command.index("-i") + 1], "pipe:0")
+        self.assertEqual(command[command.index("-af") + 1],
+                         "pan=mono|c0=c1,highpass=f=100:poles=1,volume=40,"
+                         "volume=2,alimiter=limit=0.95:level=0:latency=1")
+        self.assertEqual(command[-1], "rtsp://127.0.0.1:8554/test")
+        plain = encoder_command("rtsp://x", 1, 100, False, 100)
+        self.assertEqual(plain[plain.index("-af") + 1],
+                         "pan=mono|c0=c0,volume=2,alimiter=limit=0.95:level=0:latency=1")
+        capture = capture_command("/usr/bin/arecord", "plughw:1,0")
+        self.assertEqual(capture[capture.index("-D") + 1], "plughw:1,0")
+        self.assertEqual(capture[-1], "-")
 
 
 class MicrophoneFilterTests(unittest.TestCase):

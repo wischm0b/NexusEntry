@@ -314,14 +314,14 @@ class CallManagerTests(unittest.TestCase):
         manager._prewarm_process.poll.return_value = None
         audio = Mock()
         audio.poll.return_value = None
-        with patch("main.subprocess.Popen", return_value=audio) as start:
+        with patch("main.RtspWarmup", return_value=audio) as start:
             manager._start_prewarm()
             start.assert_not_called()
             manager._active = {"state": "ringing", "callId": "test"}
             manager._start_prewarm()
             manager._start_prewarm()
             start.assert_called_once()
-            self.assertIn("rtsp://127.0.0.1:8554/doorbell?audio", start.call_args.args[0])
+            self.assertEqual("rtsp://127.0.0.1:8554/doorbell?audio", start.call_args.args[0])
             manager.end("test")
         audio.terminate.assert_called_once()
         self.assertIsNone(manager._audio_prewarm_process)
